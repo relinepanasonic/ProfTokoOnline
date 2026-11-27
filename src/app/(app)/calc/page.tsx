@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { FEE_SOURCE_CLIENT_ID } from "@/lib/feeSource";
@@ -24,12 +25,17 @@ type Item = {
   weight_kg: number; volume_cm3: number;
 };
 type StoreLink = { owner: string | null; brand: string | null; store_name: string | null };
+type Toast = { kind: "ok" | "err"; text: string } | null;
+type View = "all" | "loss" | "nofee";
 
 // Shipping-weight threshold that flips a product from the "biasa" to the
 // "khusus" Gratis Ongkir tier (either condition triggers it, per the
 // business rule as given — not derived from any dimension table).
 const KHUSUS_WEIGHT_KG = 5;
 const KHUSUS_VOLUME_CM3 = 20000;
+
+// Header names the bulk upload (/api/pricecalc/import) matches by name.
+const TEMPLATE_HEADERS = ["Item Product", "Owner", "Store", "Category", "Sub Category", "Jenis Product", "Platform", "Jenis Toko", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)"];
 
 function feeKey(x: { category: string | null; sub_category: string | null; jenis_product: string | null; platform: string | null; jenis_toko: string | null }): string {
   return [x.category || "", x.sub_category || "", x.jenis_product || "", x.platform || "", x.jenis_toko || ""].join("::");
@@ -59,6 +65,7 @@ function computeBiaya(item: Item, fee: Fee | null): { totalBiaya: number; pajak:
 
 function formatRp(n: number): string { return Math.round(n || 0).toLocaleString("id-ID"); }
 function parseRp(s: string): number { return Number(s.replace(/[^\d-]/g, "")) || 0; }
+function signedRp(n: number): string { return (n < 0 ? "−" : "") + "Rp " + formatRp(Math.abs(n)); }
 
 async function fetchAll<T>(supabase: ReturnType<typeof createClient>, table: string, clientId: string, select = "*"): Promise<T[]> {
   const PAGE = 1000;
@@ -94,11 +101,20 @@ export default function Page() {
   // store at a time across the whole tenant.
   const [ownerFilter, setOwnerFilter] = useState("");
   const [storeFilter, setStoreFilter] = useState("");
+  const [view, setView] = useState<View>("all");
   const [showAdd, setShowAdd] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState("");
+  const [toast, setToast] = useState<Toast>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isOwnerLogin = role === "branch_manager";
+
+  function flash(kind: "ok" | "err", text: string) {
+    setToast({ kind, text });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), kind === "err" ? 6000 : 2200);
+  }
 
   const feeMap = useMemo(() => {
     const m = new Map<string, Fee>();
@@ -143,22 +159,28 @@ export default function Page() {
   async function patchItem(id: string, patch: Partial<Item>) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
     const { error } = await supabase.from("price_calc_items").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
-    if (error) alert(error.message);
+    if (error) { flash("err", `Couldn't save: ${error.message}`); reload(clientId); return; }
+    flash("ok", "✓ Saved");
   }
 
-  async function addItem(row: Omit<Item, "id">) {
+  // Returns an error message (the dialog stays open and shows it) or null on success.
+  async function addItem(row: Omit<Item, "id">): Promise<string | null> {
     // An Owner is hard-locked to their own scope regardless of what the
     // modal shows, mirroring every other upload/add flow in this app.
     const owner = isOwnerLogin ? scopeOwner : row.owner;
     const { error } = await supabase.from("price_calc_items").insert({ client_id: clientId, ...row, owner });
-    if (error) { alert(error.message); return; }
+    if (error) return error.message;
     setShowAdd(false);
+    flash("ok", `✓ Added “${row.item_name}”`);
     reload(clientId);
+    return null;
   }
 
-  async function delItem(id: string) {
-    if (!confirm("Delete this product row?")) return;
-    await supabase.from("price_calc_items").delete().eq("id", id);
+  async function delItem(item: Item) {
+    if (!confirm(`Delete “${item.item_name}”?`)) return;
+    const { error } = await supabase.from("price_calc_items").delete().eq("id", item.id);
+    if (error) { flash("err", `Couldn't delete: ${error.message}`); return; }
+    flash("ok", "Deleted");
     reload(clientId);
   }
 
@@ -178,9 +200,20 @@ export default function Page() {
       if (!res.ok) { setUploadMsg(`✗ ${j.error}`); return; }
       setUploadMsg(`✓ Imported ${j.imported.toLocaleString("id-ID")} rows`);
       reload(clientId);
+    } catch {
+      setUploadMsg("✗ Upload failed — check the connection and try again");
     } finally {
       setUploading(false);
     }
+  }
+
+  function downloadTemplate() {
+    const example = ["Kipas angin meja 16 inch", "", "", "Peralatan Rumah Tangga", "", "", "Shopee", "Regular", "85000", "129000", "1.2", "9000"];
+    const csv = [TEMPLATE_HEADERS, example].map((r) => r.map((c) => `"${c}"`).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "massive-calculator-template.csv"; a.click();
+    URL.revokeObjectURL(url);
   }
 
   const owners = useMemo(() => Array.from(new Set(links.map((l) => l.owner).filter(Boolean) as string[])).sort(), [links]);
@@ -189,7 +222,8 @@ export default function Page() {
     return Array.from(new Set(base.map((l) => l.store_name).filter(Boolean) as string[])).sort();
   }, [links, ownerFilter]);
 
-  const filtered = useMemo(() => {
+  // Search / owner / store narrowing first; the Loss-making / No-fee chips then narrow that further.
+  const scoped = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((it) => {
       if (ownerFilter && it.owner !== ownerFilter) return false;
@@ -199,12 +233,53 @@ export default function Page() {
     });
   }, [items, search, ownerFilter, storeFilter]);
 
+  const stats = useMemo(() => {
+    let loss = 0, noFee = 0, profitSum = 0, salesSum = 0;
+    for (const it of scoped) {
+      const fee = feeMap.get(feeKey(it)) || null;
+      if (!fee) { noFee++; continue; }
+      const { profit } = computeBiaya(it, fee);
+      if (it.harga_jual_rp > 0) { profitSum += profit; salesSum += it.harga_jual_rp; if (profit < 0) loss++; }
+    }
+    return { count: scoped.length, loss, noFee, avgMargin: salesSum > 0 ? (profitSum / salesSum) * 100 : null };
+  }, [scoped, feeMap]);
+
+  const filtered = useMemo(() => {
+    if (view === "all") return scoped;
+    return scoped.filter((it) => {
+      const fee = feeMap.get(feeKey(it)) || null;
+      if (view === "nofee") return !fee;
+      return !!fee && it.harga_jual_rp > 0 && computeBiaya(it, fee).profit < 0;
+    });
+  }, [scoped, view, feeMap]);
+
   return (
     <>
       <style>{`
         .mode-tab{padding:7px 16px;border-radius:9px;border:1px solid var(--card-border);background:var(--glass);
           color:var(--text-2);font-weight:700;font-size:13px;cursor:pointer;text-decoration:none;display:inline-block}
         .mode-tab.on{background:linear-gradient(135deg,var(--gold),var(--gold-soft));color:var(--navy-deep);border-color:transparent}
+        .calc-chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+        .calc-chip{display:flex;align-items:baseline;gap:8px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);
+          background:rgba(10,22,40,.45);color:var(--text);font-size:12.5px;cursor:pointer;text-align:left;font-family:inherit}
+        .calc-chip b{font-size:17px;font-weight:800}
+        .calc-chip.on{border-color:var(--gold);background:rgba(201,162,39,.12)}
+        .calc-chip.red b{color:#f87171}.calc-chip.amber b{color:#fbbf24}
+        .calc-chip.static{cursor:default}
+        .calc-chip:focus-visible,.calc-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+        .calc-tbl th,.calc-tbl td{white-space:nowrap}
+        .calc-tbl td.stk,.calc-tbl th.stk{position:sticky;background:var(--navy-deep)}
+        .calc-tbl th.stk{background:linear-gradient(90deg,var(--navy2),var(--navy3));z-index:30}
+        .calc-tbl td.stk{z-index:2}
+        .calc-tbl td.stk-l2{border-right:1px solid rgba(201,162,39,.3)}
+        .calc-tbl td.stk-r{border-left:1px solid rgba(201,162,39,.3)}
+        .calc-tbl tr:hover td.stk{background:#122a4f}
+        .calc-tbl tr.loss td.no{box-shadow:inset 3px 0 0 #f87171}
+        .calc-help summary{cursor:pointer;color:var(--gold);font-size:12px;font-weight:700;list-style:none}
+        .calc-help summary::-webkit-details-marker{display:none}
+        .badge-nofee{display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fbbf24;font-size:11px;font-weight:700}
+        .calc-cell:focus{outline:none;border-color:var(--gold)!important;box-shadow:0 0 0 2px rgba(201,162,39,.18)}
+        @media (max-width:640px){.calc-actions{width:100%}.calc-actions>*{flex:1;text-align:center;justify-content:center}}
       `}</style>
       <div style={{ display: "flex", gap: 8, marginBottom: 18 }}>
         <span className="mode-tab on">Massive Calculator</span>
@@ -212,21 +287,29 @@ export default function Page() {
       </div>
 
       <div className="panel">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-          <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0 }}>Massive Calculator</h3>
-            <div className="hint">
-              {filtered.length.toLocaleString("id-ID")} product rows · pick Category/Sub Category/Jenis Product/Platform/Jenis Toko to link a fee row, fill in price and weight, Total Biaya / Profit update live.
-            </div>
+            <div className="hint">Work out the real profit of every product after marketplace fees, shipping subsidy and tax.</div>
+            <details className="calc-help" style={{ marginTop: 6 }}>
+              <summary>How is Profit calculated? ▾</summary>
+              <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6, lineHeight: 1.6, maxWidth: 640 }}>
+                <b style={{ color: "var(--text)" }}>Profit</b> = Harga Jual − Modal Produk − Total Biaya.<br />
+                <b style={{ color: "var(--text)" }}>Total Biaya</b> = platform fee % + biaya proses pesanan + biaya layanan Mall % + gratis ongkir (capped) + pajak %.
+                Pick the fee category (Category → Sub Category → Jenis Product → Platform → Jenis Toko) so the right fee row is matched.
+                Products over {KHUSUS_WEIGHT_KG} kg or {KHUSUS_VOLUME_CM3.toLocaleString("id-ID")} cm³ use the “khusus” shipping tier.
+              </div>
+            </details>
           </div>
           {canEdit && (
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <label className="btn-ghost" style={{ cursor: uploading ? "not-allowed" : "pointer", opacity: uploading ? .6 : 1 }}>
-                {uploading ? "Importing…" : "Upload Bulk"}
+            <div className="calc-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <label className="btn-ghost" title="CSV or Excel. Columns are matched by header name."
+                style={{ cursor: uploading ? "not-allowed" : "pointer", opacity: uploading ? .6 : 1 }}>
+                {uploading ? "Importing…" : "⬆ Upload Bulk"}
                 <input type="file" accept=".csv,.xlsx,.xls" style={{ display: "none" }} disabled={uploading}
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadCsv(f); e.target.value = ""; }} />
               </label>
-              <button className="btn-gold" onClick={() => setShowAdd(true)}>+ Add Product</button>
+              <button className="btn-gold calc-btn" onClick={() => setShowAdd(true)}>+ Add Product</button>
             </div>
           )}
         </div>
@@ -234,10 +317,29 @@ export default function Page() {
           <div style={{ marginTop: 10, fontSize: 13, color: uploadMsg.startsWith("✓") ? "var(--gold)" : "#f87171" }}>{uploadMsg}</div>
         )}
 
+        <div className="calc-chips" role="group" aria-label="Quick filters">
+          <button type="button" className={`calc-chip${view === "all" ? " on" : ""}`} onClick={() => setView("all")}>
+            <b>{stats.count.toLocaleString("id-ID")}</b> products
+          </button>
+          <button type="button" className={`calc-chip red${view === "loss" ? " on" : ""}`} onClick={() => setView(view === "loss" ? "all" : "loss")}
+            title="Products whose profit is below zero">
+            <b>{stats.loss.toLocaleString("id-ID")}</b> loss-making
+          </button>
+          <button type="button" className={`calc-chip amber${view === "nofee" ? " on" : ""}`} onClick={() => setView(view === "nofee" ? "all" : "nofee")}
+            title="Products whose fee category doesn't match any fee row, so fees are not counted">
+            <b>{stats.noFee.toLocaleString("id-ID")}</b> need a fee category
+          </button>
+          <div className="calc-chip static">
+            Average margin <b style={{ color: stats.avgMargin != null && stats.avgMargin < 0 ? "#f87171" : "var(--gold)" }}>
+              {stats.avgMargin == null ? "—" : `${stats.avgMargin.toFixed(1)}%`}
+            </b>
+          </div>
+        </div>
+
         <div className="filterbar" style={{ marginTop: 14, marginBottom: 4 }}>
           <div className="fld" style={{ minWidth: 260 }}>
-            <label>Search</label>
-            <input type="text" placeholder="Item Product / Category / Platform / Jenis Toko"
+            <label htmlFor="calc-search">Search</label>
+            <input id="calc-search" type="search" placeholder="Product name, category, platform…"
               value={search} onChange={(e) => setSearch(e.target.value)} style={inputStyle} />
           </div>
           {/* An Owner login is already RLS-scoped to their own owner — this
@@ -253,71 +355,119 @@ export default function Page() {
             </div>
           ) : owners.length > 0 && (
             <div className="fld">
-              <label>Owner</label>
-              <select value={ownerFilter} onChange={(e) => { setOwnerFilter(e.target.value); setStoreFilter(""); }}>
+              <label htmlFor="calc-owner">Owner</label>
+              <select id="calc-owner" value={ownerFilter} onChange={(e) => { setOwnerFilter(e.target.value); setStoreFilter(""); }}>
                 <option value="">All Owners</option>
                 {owners.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </div>
           )}
           <div className="fld">
-            <label>Store</label>
-            <select value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)}>
+            <label htmlFor="calc-store">Store</label>
+            <select id="calc-store" value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)}>
               <option value="">All Stores</option>
               {storesForOwner.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
+          {(search || storeFilter || (!isOwnerLogin && ownerFilter) || view !== "all") && (
+            <button type="button" className="btn-ghost calc-btn" style={{ alignSelf: "flex-end" }}
+              onClick={() => { setSearch(""); setStoreFilter(""); if (!isOwnerLogin) setOwnerFilter(""); setView("all"); }}>
+              Clear filters
+            </button>
+          )}
         </div>
 
-        <div className="tbl-wrap scroll-x" style={{ marginTop: 14, maxHeight: "min(640px, 66vh)", overflow: "auto" }}>
-          <table className="tbl" style={{ fontSize: 12.5, width: "max-content", minWidth: "100%" }}>
-            <thead>
-              <tr>
-                <th style={stickyTh}>No</th>
-                <th style={stickyTh}>Item Product</th>
-                <th style={stickyTh}>Owner</th>
-                <th style={stickyTh}>Store</th>
-                <th style={stickyTh}>Category</th>
-                <th style={stickyTh}>Sub Category</th>
-                <th style={stickyTh}>Jenis Product</th>
-                <th style={stickyTh}>Platform</th>
-                <th style={stickyTh}>Jenis Toko</th>
-                <th className="num" style={stickyTh}>Berat (Kg)</th>
-                <th className="num" style={stickyTh}>Volume (cm³)</th>
-                <th className="num" style={stickyTh}>Modal Produk</th>
-                <th className="num" style={stickyTh}>Harga Jual (Rp)</th>
-                <th className="num" style={stickyTh}>Harga Jual (%)</th>
-                <th className="num" style={stickyTh}>Pajak</th>
-                <th className="num" style={stickyTh}>Total Biaya</th>
-                <th className="num" style={stickyTh}>Profit</th>
-                <th style={stickyTh}>Category (Fee)</th>
-                {canEdit && <th style={stickyTh}></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item, i) => (
-                <ItemRow key={item.id} no={i + 1} item={item} fees={fees} feeMap={feeMap} links={links}
-                  canEdit={canEdit} isOwnerLogin={isOwnerLogin} scopeOwner={scopeOwner}
-                  onPatch={(patch) => patchItem(item.id, patch)} onDelete={() => delItem(item.id)} />
-              ))}
-              {!loading && filtered.length === 0 && (
-                <tr><td colSpan={19} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>
-                  {items.length ? "No products match this search/filter" : "No products yet"}
-                </td></tr>
-              )}
-              {loading && (
-                <tr><td colSpan={19} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>Loading…</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {showAdd && (
-          <AddProductModal fees={fees} links={links} isOwnerLogin={isOwnerLogin} scopeOwner={scopeOwner}
-            onAdd={addItem} onClose={() => setShowAdd(false)} />
+        {!loading && items.length === 0 ? (
+          <EmptyState canEdit={canEdit} onAdd={() => setShowAdd(true)} onTemplate={downloadTemplate} />
+        ) : (
+          <>
+            <div style={{ fontSize: 12, color: "var(--muted)", margin: "10px 2px 0" }}>
+              Showing {filtered.length.toLocaleString("id-ID")} of {items.length.toLocaleString("id-ID")} products
+              {canEdit && <> · edits save automatically when you leave a field</>}
+            </div>
+            <div className="tbl-wrap scroll-x" style={{ marginTop: 8, maxHeight: "min(640px, 66vh)", overflow: "auto" }}>
+              <table className="tbl calc-tbl" style={{ fontSize: 12.5, width: "max-content", minWidth: "100%" }}>
+                <thead>
+                  <tr>
+                    <th className="stk" style={{ ...stickyTh, left: 0, width: NO_W, minWidth: NO_W }}>No</th>
+                    <th className="stk" style={{ ...stickyTh, left: NO_W, width: ITEM_W, minWidth: ITEM_W }}>Item Product</th>
+                    <th style={stickyTh}>Owner</th>
+                    <th style={stickyTh}>Store</th>
+                    <th style={stickyTh}>Category</th>
+                    <th style={stickyTh}>Sub Category</th>
+                    <th style={stickyTh}>Jenis Product</th>
+                    <th style={stickyTh}>Platform</th>
+                    <th style={stickyTh}>Jenis Toko</th>
+                    <th className="num" style={stickyTh}>Berat (Kg)</th>
+                    <th className="num" style={stickyTh}>Volume (cm³)</th>
+                    <th className="num" style={stickyTh}>Modal Produk</th>
+                    <th className="num" style={stickyTh}>Harga Jual (Rp)</th>
+                    <th className="num" style={stickyTh} title="Profit as a share of Harga Jual">Margin</th>
+                    <th className="num" style={stickyTh}>Pajak</th>
+                    <th className="num" style={stickyTh}>Total Biaya</th>
+                    <th className="num stk" style={{ ...stickyTh, right: canEdit ? DEL_W : 0, minWidth: PROFIT_W }}>Profit</th>
+                    <th style={stickyTh}>Matched fee</th>
+                    {canEdit && <th className="stk" style={{ ...stickyTh, right: 0, width: DEL_W, minWidth: DEL_W }}></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((item, i) => (
+                    <ItemRow key={item.id} no={i + 1} item={item} fees={fees} feeMap={feeMap} links={links}
+                      canEdit={canEdit} isOwnerLogin={isOwnerLogin} scopeOwner={scopeOwner}
+                      onPatch={(patch) => patchItem(item.id, patch)} onDelete={() => delItem(item)} />
+                  ))}
+                  {!loading && filtered.length === 0 && (
+                    <tr><td colSpan={19} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>
+                      No products match these filters.
+                    </td></tr>
+                  )}
+                  {loading && (
+                    <tr><td colSpan={19} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>Loading…</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
+
+      {showAdd && typeof document !== "undefined" && createPortal(
+        <AddProductModal fees={fees} feeMap={feeMap} links={links} isOwnerLogin={isOwnerLogin} scopeOwner={scopeOwner}
+          onAdd={addItem} onClose={() => setShowAdd(false)} />,
+        document.body,
+      )}
+
+      {toast && typeof document !== "undefined" && createPortal(
+        <div role="status" aria-live="polite"
+          style={{ position: "fixed", left: "50%", bottom: 28, transform: "translateX(-50%)", zIndex: 9500, maxWidth: "min(92vw, 520px)",
+            padding: "10px 18px", borderRadius: 12, fontSize: 13.5, fontWeight: 600, boxShadow: "0 12px 40px rgba(0,0,0,.55)",
+            background: toast.kind === "ok" ? "#14301f" : "#3a1515", color: toast.kind === "ok" ? "#86efac" : "#fca5a5",
+            border: `1px solid ${toast.kind === "ok" ? "rgba(34,197,94,.45)" : "rgba(239,68,68,.5)"}` }}>
+          {toast.text}
+        </div>,
+        document.body,
+      )}
     </>
+  );
+}
+
+function EmptyState({ canEdit, onAdd, onTemplate }: { canEdit: boolean; onAdd: () => void; onTemplate: () => void }) {
+  return (
+    <div style={{ textAlign: "center", padding: "44px 16px 30px", border: "1px dashed rgba(201,162,39,.3)", borderRadius: 14, marginTop: 16 }}>
+      <div style={{ fontSize: 34, marginBottom: 6 }}>🧮</div>
+      <div style={{ fontSize: 16, fontWeight: 700 }}>No products yet</div>
+      <div style={{ fontSize: 13, color: "var(--muted)", margin: "6px auto 18px", maxWidth: 460, lineHeight: 1.6 }}>
+        {canEdit
+          ? "Add a product to see its real profit after marketplace fees, or upload many at once from a spreadsheet."
+          : "Products added by your account manager will show up here."}
+      </div>
+      {canEdit && (
+        <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+          <button className="btn-gold calc-btn" onClick={onAdd}>+ Add your first product</button>
+          <button className="btn-ghost calc-btn" onClick={onTemplate}>⬇ Download bulk template (.csv)</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -374,9 +524,18 @@ function ItemRow({ no, item, fees, feeMap, links, canEdit, isOwnerLogin, scopeOw
   const fee = feeMap.get(feeKey(item)) || null;
   const { totalBiaya, pajak, profit } = computeBiaya(liveItem, fee);
   const marginPct = liveItem.harga_jual_rp > 0 ? (profit / liveItem.harga_jual_rp) * 100 : 0;
+  const isLoss = !!fee && liveItem.harga_jual_rp > 0 && profit < 0;
 
+  // Changing a fee level clears the levels below it (they belonged to the old choice and would
+  // silently leave the row on "No fee matched"); the dropdowns below then only offer valid options.
   function selectField(field: "category" | "sub_category" | "jenis_product" | "platform" | "jenis_toko") {
-    return (v: string) => onPatch({ [field]: v || null } as Partial<Item>);
+    return (v: string) => {
+      const patch: Partial<Item> = { [field]: v || null };
+      if (field === "category") { patch.sub_category = null; patch.jenis_product = null; }
+      if (field === "sub_category") patch.jenis_product = null;
+      if (field === "platform") patch.jenis_toko = null;
+      onPatch(patch);
+    };
   }
   // An Owner can only ever move a row between their OWN stores — the
   // dropdown is limited to storeCascade.stores (already owner-filtered),
@@ -386,35 +545,35 @@ function ItemRow({ no, item, fees, feeMap, links, canEdit, isOwnerLogin, scopeOw
   const canEditOwnerStore = canEdit;
 
   return (
-    <tr>
-      <td className="num" style={{ color: "var(--muted)" }}>{no}</td>
-      <td>
+    <tr className={isLoss ? "loss" : undefined}>
+      <td className="num stk no" style={{ left: 0, width: NO_W, minWidth: NO_W, color: "var(--muted)" }}>{no}</td>
+      <td className="stk stk-l2" style={{ left: NO_W, width: ITEM_W, minWidth: ITEM_W }}>
         {canEdit ? (
-          <input type="text" value={name} onChange={(e) => setName(e.target.value)}
-            onBlur={() => name !== item.item_name && onPatch({ item_name: name })}
-            style={{ ...textCellStyle, width: 160 }} />
+          <input type="text" className="calc-cell" value={name} onChange={(e) => setName(e.target.value)} aria-label="Item product"
+            onBlur={() => name.trim() && name !== item.item_name ? onPatch({ item_name: name.trim() }) : setName(item.item_name)}
+            style={{ ...textCellStyle, width: ITEM_W - 24 }} />
         ) : item.item_name}
       </td>
-      <td style={{ whiteSpace: "nowrap" }}>
+      <td>
         {isOwnerLogin ? (item.owner || scopeOwner) : canEditOwnerStore ? (
-          <select value={item.owner || ""} onChange={(e) => onPatch({ owner: e.target.value || null, store_name: null })} style={{ ...textCellStyle, width: 110 }}>
+          <select className="calc-cell" value={item.owner || ""} aria-label="Owner" onChange={(e) => onPatch({ owner: e.target.value || null, store_name: null })} style={{ ...textCellStyle, width: 110 }}>
             <option value="">—</option>
             {storeCascade.owners.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
         ) : (item.owner || "—")}
       </td>
-      <td style={{ whiteSpace: "nowrap" }}>
+      <td>
         {canEditOwnerStore ? (
-          <select value={item.store_name || ""} onChange={(e) => onPatch({ store_name: e.target.value || null })} style={{ ...textCellStyle, width: 110 }}>
+          <select className="calc-cell" value={item.store_name || ""} aria-label="Store" onChange={(e) => onPatch({ store_name: e.target.value || null })} style={{ ...textCellStyle, width: 110 }}>
             <option value="">—</option>
             {storeCascade.stores.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         ) : (item.store_name || "—")}
       </td>
       {(["category", "sub_category", "jenis_product", "platform", "jenis_toko"] as const).map((field) => (
-        <td key={field} style={{ whiteSpace: "nowrap" }}>
+        <td key={field}>
           {canEdit ? (
-            <select value={sel[field]} onChange={(e) => selectField(field)(e.target.value)} style={{ ...textCellStyle, width: 130 }}>
+            <select className="calc-cell" value={sel[field]} aria-label={field.replace("_", " ")} onChange={(e) => selectField(field)(e.target.value)} style={{ ...textCellStyle, width: 130 }}>
               <option value="">—</option>
               {cascade[field === "category" ? "categories" : field === "sub_category" ? "subCategories" : field === "jenis_product" ? "jenisProducts" : field === "platform" ? "platforms" : "jenisTokos"].map((o) => (
                 <option key={o} value={o}>{o}</option>
@@ -425,14 +584,14 @@ function ItemRow({ no, item, fees, feeMap, links, canEdit, isOwnerLogin, scopeOw
       ))}
       <td className="num">
         {canEdit ? (
-          <input type="text" inputMode="decimal" value={berat} onChange={(e) => setBerat(e.target.value.replace(/[^0-9.]/g, ""))}
+          <input type="text" className="calc-cell" inputMode="decimal" value={berat} aria-label="Berat (Kg)" onChange={(e) => setBerat(e.target.value.replace(/[^0-9.]/g, ""))}
             onBlur={() => Number(berat) !== item.weight_kg && onPatch({ weight_kg: Number(berat) || 0 })}
             style={{ ...numCellStyle, width: 56 }} />
         ) : item.weight_kg}
       </td>
       <td className="num">
         {canEdit ? (
-          <input type="text" inputMode="decimal" value={volume} onChange={(e) => setVolume(e.target.value.replace(/[^0-9.]/g, ""))}
+          <input type="text" className="calc-cell" inputMode="decimal" value={volume} aria-label="Volume (cm³)" onChange={(e) => setVolume(e.target.value.replace(/[^0-9.]/g, ""))}
             onBlur={() => Number(volume) !== item.volume_cm3 && onPatch({ volume_cm3: Number(volume) || 0 })}
             style={{ ...numCellStyle, width: 70 }} />
         ) : item.volume_cm3}
@@ -441,7 +600,7 @@ function ItemRow({ no, item, fees, feeMap, links, canEdit, isOwnerLogin, scopeOw
         {canEdit ? (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             <span style={{ color: "var(--muted)" }}>Rp</span>
-            <input type="text" inputMode="numeric" value={modal}
+            <input type="text" className="calc-cell" inputMode="numeric" value={modal} aria-label="Modal Produk"
               onChange={(e) => setModal(formatRp(parseRp(e.target.value)))}
               onBlur={() => parseRp(modal) !== item.modal_produk_rp && onPatch({ modal_produk_rp: parseRp(modal) })}
               style={{ ...numCellStyle, width: 84 }} />
@@ -452,28 +611,33 @@ function ItemRow({ no, item, fees, feeMap, links, canEdit, isOwnerLogin, scopeOw
         {canEdit ? (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             <span style={{ color: "var(--muted)" }}>Rp</span>
-            <input type="text" inputMode="numeric" value={harga}
+            <input type="text" className="calc-cell" inputMode="numeric" value={harga} aria-label="Harga Jual"
               onChange={(e) => setHarga(formatRp(parseRp(e.target.value)))}
               onBlur={() => parseRp(harga) !== item.harga_jual_rp && onPatch({ harga_jual_rp: parseRp(harga) })}
               style={{ ...numCellStyle, width: 90 }} />
           </span>
         ) : "Rp " + formatRp(item.harga_jual_rp)}
       </td>
-      <td className="num" style={{ color: "var(--muted)" }}>{marginPct.toFixed(1)}%</td>
-      <td className="num">Rp {formatRp(pajak)}</td>
-      <td className="num">Rp {formatRp(totalBiaya)}</td>
-      <td className="num" style={{ fontWeight: 700, color: profit >= 0 ? "var(--gold)" : "#f87171" }}>Rp {formatRp(profit)}</td>
-      <td style={{ fontSize: 11.5, color: fee ? "var(--muted)" : "#f87171", whiteSpace: "nowrap" }}>
-        {fee ? fee.category : "No fee matched"}
+      <td className="num" style={{ color: fee ? (marginPct < 0 ? "#f87171" : "var(--muted)") : "var(--muted)" }}>{fee ? `${marginPct.toFixed(1)}%` : "—"}</td>
+      <td className="num">{fee ? `Rp ${formatRp(pajak)}` : "—"}</td>
+      <td className="num">{fee ? `Rp ${formatRp(totalBiaya)}` : "—"}</td>
+      <td className="num stk stk-r" style={{ right: canEdit ? DEL_W : 0, minWidth: PROFIT_W, fontWeight: 700, fontSize: 13.5, color: !fee ? "var(--muted)" : profit >= 0 ? "var(--gold)" : "#f87171" }}
+        title={fee ? undefined : "Fees are not counted until a fee category is matched"}>
+        {signedRp(profit)}
       </td>
-      {canEdit && <td><button onClick={onDelete} style={delBtnStyle}>Delete</button></td>}
+      <td style={{ fontSize: 11.5 }}>
+        {fee ? <span style={{ color: "var(--muted)" }}>{fee.category}</span> : <span className="badge-nofee" title="Pick Category → Platform → Jenis Toko to match a fee row">Pick a fee category</span>}
+      </td>
+      {canEdit && <td className="stk" style={{ right: 0, width: DEL_W, minWidth: DEL_W, textAlign: "center" }}>
+        <button onClick={onDelete} style={delBtnStyle} aria-label={`Delete ${item.item_name}`} title="Delete this product">🗑</button>
+      </td>}
     </tr>
   );
 }
 
-function AddProductModal({ fees, links, isOwnerLogin, scopeOwner, onAdd, onClose }: {
-  fees: Fee[]; links: StoreLink[]; isOwnerLogin: boolean; scopeOwner: string;
-  onAdd: (row: Omit<Item, "id">) => void;
+function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd, onClose }: {
+  fees: Fee[]; feeMap: Map<string, Fee>; links: StoreLink[]; isOwnerLogin: boolean; scopeOwner: string;
+  onAdd: (row: Omit<Item, "id">) => Promise<string | null>;
   onClose: () => void;
 }) {
   const [f, setF] = useState({
@@ -481,88 +645,177 @@ function AddProductModal({ fees, links, isOwnerLogin, scopeOwner, onAdd, onClose
     category: "", sub_category: "", jenis_product: "", platform: "Shopee", jenis_toko: "",
     modal_produk_rp: 0, harga_jual_rp: 0, weight_kg: 0, volume_cm3: 0,
   });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
   const cascade = useFeeCascade(fees, f);
   const storeCascade = useStoreCascade(links, isOwnerLogin ? scopeOwner : f.owner);
+
+  // Escape closes, the page behind stops scrolling, the name field is focused.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    nameRef.current?.focus();
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [onClose, busy]);
+
+  // Live result while filling the form — the same maths as the table.
+  const draft: Item = { id: "", ...f, owner: f.owner || null, store_name: f.store_name || null, category: f.category || null, sub_category: f.sub_category || null,
+    jenis_product: f.jenis_product || null, platform: f.platform || null, jenis_toko: f.jenis_toko || null };
+  const fee = feeMap.get(feeKey(draft)) || null;
+  const res = computeBiaya(draft, fee);
+  const margin = f.harga_jual_rp > 0 ? (res.profit / f.harga_jual_rp) * 100 : 0;
+  const canAdd = f.item_name.trim().length > 0 && !busy;
+
+  async function submit() {
+    if (!canAdd) return;
+    setBusy(true); setErr("");
+    const msg = await onAdd({ ...draft, item_name: f.item_name.trim(), owner: isOwnerLogin ? scopeOwner : f.owner || null, store_name: f.store_name || null });
+    setBusy(false);
+    if (msg) setErr(msg);
+  }
+
   return (
-    <div style={overlay} onClick={onClose}>
-      <div style={dialog} onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ margin: "0 0 14px" }}>Add Product</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <ModalField label="Item Product" full><input style={inputStyle} value={f.item_name} onChange={(e) => setF({ ...f, item_name: e.target.value })} /></ModalField>
-          {isOwnerLogin ? (
-            <ModalField label="Owner"><div style={{ ...inputStyle, display: "flex", alignItems: "center" }}>{scopeOwner || "—"}</div></ModalField>
-          ) : (
-            <ModalField label="Owner">
-              <select style={inputStyle} value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value, store_name: "" })}>
-                <option value="">—</option>{storeCascade.owners.map((o) => <option key={o} value={o}>{o}</option>)}
+    <div style={overlay} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="add-product-title" style={dialog}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 22px 12px" }}>
+          <h3 id="add-product-title" style={{ margin: 0 }}>Add Product</h3>
+          <button onClick={onClose} aria-label="Close" disabled={busy}
+            style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 22, lineHeight: 1, cursor: "pointer", padding: 4 }}>×</button>
+        </div>
+
+        <div style={{ padding: "0 22px 8px", overflowY: "auto", flex: 1 }}>
+          <Section title="Product">
+            <ModalField id="ap-name" label="Item Product *" full>
+              <input id="ap-name" ref={nameRef} style={inputStyle} value={f.item_name} placeholder="e.g. Kipas angin meja 16 inch"
+                onChange={(e) => setF({ ...f, item_name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+            </ModalField>
+            {isOwnerLogin ? (
+              <ModalField id="ap-owner" label="Owner"><div style={{ ...inputStyle, display: "flex", alignItems: "center" }}>{scopeOwner || "—"}</div></ModalField>
+            ) : (
+              <ModalField id="ap-owner" label="Owner">
+                <select id="ap-owner" style={inputStyle} value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value, store_name: "" })}>
+                  <option value="">—</option>{storeCascade.owners.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </ModalField>
+            )}
+            <ModalField id="ap-store" label="Store">
+              <select id="ap-store" style={inputStyle} value={f.store_name} onChange={(e) => setF({ ...f, store_name: e.target.value })}>
+                <option value="">—</option>{storeCascade.stores.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </ModalField>
-          )}
-          <ModalField label="Store">
-            <select style={inputStyle} value={f.store_name} onChange={(e) => setF({ ...f, store_name: e.target.value })}>
-              <option value="">—</option>{storeCascade.stores.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </ModalField>
-          <ModalField label="Category">
-            <select style={inputStyle} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value, sub_category: "", jenis_product: "" })}>
-              <option value="">—</option>{cascade.categories.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </ModalField>
-          <ModalField label="Sub Category">
-            <select style={inputStyle} value={f.sub_category} onChange={(e) => setF({ ...f, sub_category: e.target.value, jenis_product: "" })}>
-              <option value="">—</option>{cascade.subCategories.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </ModalField>
-          <ModalField label="Jenis Product">
-            <select style={inputStyle} value={f.jenis_product} onChange={(e) => setF({ ...f, jenis_product: e.target.value })}>
-              <option value="">—</option>{cascade.jenisProducts.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </ModalField>
-          <ModalField label="Platform">
-            <select style={inputStyle} value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value, jenis_toko: "" })}>
-              <option value="">—</option>{cascade.platforms.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </ModalField>
-          <ModalField label="Jenis Toko">
-            <select style={inputStyle} value={f.jenis_toko} onChange={(e) => setF({ ...f, jenis_toko: e.target.value })}>
-              <option value="">—</option>{cascade.jenisTokos.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </ModalField>
-          <ModalField label="Modal Produk">
-            <input type="text" inputMode="numeric" style={inputStyle} value={formatRp(f.modal_produk_rp)} onChange={(e) => setF({ ...f, modal_produk_rp: parseRp(e.target.value) })} />
-          </ModalField>
-          <ModalField label="Harga Jual">
-            <input type="text" inputMode="numeric" style={inputStyle} value={formatRp(f.harga_jual_rp)} onChange={(e) => setF({ ...f, harga_jual_rp: parseRp(e.target.value) })} />
-          </ModalField>
-          <ModalField label="Berat (Kg)">
-            <input type="text" inputMode="decimal" style={inputStyle} value={f.weight_kg} onChange={(e) => setF({ ...f, weight_kg: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 })} />
-          </ModalField>
-          <ModalField label="Volume (cm³)">
-            <input type="text" inputMode="decimal" style={inputStyle} value={f.volume_cm3} onChange={(e) => setF({ ...f, volume_cm3: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 })} />
-          </ModalField>
+          </Section>
+
+          <Section title="Fee category" hint="Pick down the list — each choice narrows the next, so it always matches a real fee row.">
+            <ModalField id="ap-cat" label="Category">
+              <select id="ap-cat" style={inputStyle} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value, sub_category: "", jenis_product: "" })}>
+                <option value="">—</option>{cascade.categories.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+            <ModalField id="ap-sub" label="Sub Category">
+              <select id="ap-sub" style={inputStyle} value={f.sub_category} onChange={(e) => setF({ ...f, sub_category: e.target.value, jenis_product: "" })}>
+                <option value="">—</option>{cascade.subCategories.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+            <ModalField id="ap-jp" label="Jenis Product">
+              <select id="ap-jp" style={inputStyle} value={f.jenis_product} onChange={(e) => setF({ ...f, jenis_product: e.target.value })}>
+                <option value="">—</option>{cascade.jenisProducts.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+            <ModalField id="ap-plat" label="Platform">
+              <select id="ap-plat" style={inputStyle} value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value, jenis_toko: "" })}>
+                <option value="">—</option>{cascade.platforms.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+            <ModalField id="ap-jt" label="Jenis Toko">
+              <select id="ap-jt" style={inputStyle} value={f.jenis_toko} onChange={(e) => setF({ ...f, jenis_toko: e.target.value })}>
+                <option value="">—</option>{cascade.jenisTokos.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+          </Section>
+
+          <Section title="Price & size">
+            <ModalField id="ap-modal" label="Modal Produk (Rp)">
+              <input id="ap-modal" type="text" inputMode="numeric" style={inputStyle} value={formatRp(f.modal_produk_rp)} onChange={(e) => setF({ ...f, modal_produk_rp: parseRp(e.target.value) })} />
+            </ModalField>
+            <ModalField id="ap-harga" label="Harga Jual (Rp)">
+              <input id="ap-harga" type="text" inputMode="numeric" style={inputStyle} value={formatRp(f.harga_jual_rp)} onChange={(e) => setF({ ...f, harga_jual_rp: parseRp(e.target.value) })} />
+            </ModalField>
+            <ModalField id="ap-kg" label="Berat (Kg)">
+              <input id="ap-kg" type="text" inputMode="decimal" style={inputStyle} value={f.weight_kg} onChange={(e) => setF({ ...f, weight_kg: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 })} />
+            </ModalField>
+            <ModalField id="ap-vol" label="Volume (cm³)">
+              <input id="ap-vol" type="text" inputMode="decimal" style={inputStyle} value={f.volume_cm3} onChange={(e) => setF({ ...f, volume_cm3: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 })} />
+            </ModalField>
+          </Section>
+
+          {/* Live result */}
+          <div style={{ margin: "6px 0 12px", padding: "12px 14px", borderRadius: 12, border: "1px solid rgba(201,162,39,.3)", background: "rgba(201,162,39,.06)" }}>
+            {fee ? (
+              <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline" }}>
+                <Result label="Total Biaya" value={`Rp ${formatRp(res.totalBiaya)}`} />
+                <Result label="Pajak" value={`Rp ${formatRp(res.pajak)}`} />
+                <Result label="Profit" value={signedRp(res.profit)} tone={res.profit < 0 ? "bad" : "good"} big />
+                <Result label="Margin" value={f.harga_jual_rp > 0 ? `${margin.toFixed(1)}%` : "—"} tone={f.harga_jual_rp > 0 && margin < 0 ? "bad" : undefined} />
+              </div>
+            ) : (
+              <div style={{ fontSize: 12.5, color: "#fbbf24" }}>
+                No fee row matches this selection yet, so fees are not counted. Choose Category → Platform → Jenis Toko to see Total Biaya and Profit live.
+              </div>
+            )}
+          </div>
         </div>
-        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
-          <button className="btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn-gold" disabled={!f.item_name} onClick={() => onAdd({ ...f, owner: isOwnerLogin ? scopeOwner : f.owner || null, store_name: f.store_name || null })}>Add</button>
+
+        <div style={{ padding: "12px 22px 18px", borderTop: "1px solid var(--line)", display: "flex", gap: 10, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap" }}>
+          {err && <span style={{ marginRight: "auto", fontSize: 12.5, color: "#f87171" }}>✗ {err}</span>}
+          {!err && !f.item_name.trim() && <span style={{ marginRight: "auto", fontSize: 12, color: "var(--muted)" }}>Enter the product name to continue.</span>}
+          <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn-gold" disabled={!canAdd} onClick={submit}>{busy ? "Adding…" : "Add Product"}</button>
         </div>
       </div>
     </div>
   );
 }
 
-function ModalField({ label, full, children }: { label: string; full?: boolean; children: React.ReactNode }) {
+function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <fieldset style={{ border: "none", padding: 0, margin: "0 0 14px" }}>
+      <legend style={{ fontSize: 12, fontWeight: 800, color: "var(--gold)", textTransform: "uppercase", letterSpacing: ".6px", padding: 0, marginBottom: hint ? 2 : 8 }}>{title}</legend>
+      {hint && <div style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 8 }}>{hint}</div>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>{children}</div>
+    </fieldset>
+  );
+}
+
+function Result({ label, value, tone, big }: { label: string; value: string; tone?: "good" | "bad"; big?: boolean }) {
+  return (
+    <div>
+      <div style={{ fontSize: 10, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".5px" }}>{label}</div>
+      <div style={{ fontSize: big ? 20 : 15, fontWeight: 800, color: tone === "bad" ? "#f87171" : tone === "good" ? "var(--gold)" : "var(--text)" }}>{value}</div>
+    </div>
+  );
+}
+
+function ModalField({ id, label, full, children }: { id: string; label: string; full?: boolean; children: React.ReactNode }) {
   return (
     <div className="fld" style={{ gridColumn: full ? "1 / -1" : undefined }}>
-      <label>{label}</label>
+      <label htmlFor={id}>{label}</label>
       {children}
     </div>
   );
 }
 
+const NO_W = 44;
+const ITEM_W = 220;
+const DEL_W = 52;
+const PROFIT_W = 120;
 const stickyTh: React.CSSProperties = { position: "sticky", top: 0, zIndex: 1 };
 const textCellStyle: React.CSSProperties = { background: "rgba(10,22,40,.5)", border: "1px solid rgba(201,162,39,.25)", borderRadius: 6, padding: "4px 6px", color: "var(--text)", fontSize: 12.5 };
 const numCellStyle: React.CSSProperties = { textAlign: "right", background: "rgba(10,22,40,.5)", border: "1px solid rgba(201,162,39,.25)", borderRadius: 6, padding: "4px 6px", color: "var(--text)", fontSize: 12.5 };
-const inputStyle: React.CSSProperties = { background: "rgba(10,22,40,.5)", border: "1px solid rgba(201,162,39,.2)", borderRadius: 8, padding: "8px 10px", color: "#e8edf8", fontSize: 13, width: "100%", boxSizing: "border-box" };
-const delBtnStyle: React.CSSProperties = { background: "rgba(255,80,80,.12)", border: "1px solid rgba(255,90,90,.3)", color: "#ff9a9a", borderRadius: 7, padding: "4px 10px", cursor: "pointer", fontSize: 12 };
-const overlay: React.CSSProperties = { position: "fixed", inset: 0, background: "rgba(2,6,16,.82)", backdropFilter: "blur(4px)", zIndex: 9000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "30px 20px", overflowY: "auto" };
-const dialog: React.CSSProperties = { width: "min(96vw,760px)", background: "var(--card,#0d1a36)", border: "1px solid var(--card-border,rgba(201,162,39,.2))", borderRadius: 18, padding: 24, boxShadow: "0 30px 80px rgba(0,0,0,.7)" };
+const inputStyle: React.CSSProperties = { background: "rgba(10,22,40,.5)", border: "1px solid rgba(201,162,39,.2)", borderRadius: 8, padding: "9px 11px", color: "#e8edf8", fontSize: 13.5, width: "100%", boxSizing: "border-box" };
+const delBtnStyle: React.CSSProperties = { background: "rgba(255,80,80,.1)", border: "1px solid rgba(255,90,90,.3)", color: "#ff9a9a", borderRadius: 7, padding: "3px 8px", cursor: "pointer", fontSize: 13 };
+// Rendered in a portal on document.body: .panel has overflow + backdrop-filter, which would clip / re-anchor a fixed dialog.
+const overlay: React.CSSProperties = { position: "fixed", inset: 0, background: "rgba(2,6,16,.82)", backdropFilter: "blur(4px)", zIndex: 9000, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px 14px" };
+const dialog: React.CSSProperties = { width: "min(96vw,780px)", maxHeight: "calc(100vh - 40px)", display: "flex", flexDirection: "column", background: "var(--card,#0d1a36)", border: "1px solid var(--card-border,rgba(201,162,39,.2))", borderRadius: 18, boxShadow: "0 30px 80px rgba(0,0,0,.7)" };
