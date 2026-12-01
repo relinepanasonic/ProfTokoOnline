@@ -417,7 +417,7 @@ export default function UploadPage() {
         </div>
       )}
 
-      <UploadLogTable clientId={clientId} refreshKey={logRefreshKey} />
+      <UploadLogTable clientId={clientId} refreshKey={logRefreshKey} canSendReport />
       </>}
     </>
   );

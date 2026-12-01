@@ -18,7 +18,8 @@ const NO_GROUP_TEXT = "This client has no WhatsApp group yet. Link it in the ERP
 // number; this component only asks the ERP (through our server — the key never reaches the browser):
 // first a preview, then, after the admin confirms, the send. Never retries by itself.
 // The parent gives it key={store|week}, so choosing another store or week mounts it fresh (no stale preview).
-export default function SendWeeklyReport({ store, week }: { store: string; week: string }) {
+// variant "block": the big button under the upload form. variant "row": the compact button on each Upload Log row.
+export default function SendWeeklyReport({ store, week, variant = "block" }: { store: string; week: string; variant?: "block" | "row" }) {
   const [busy, setBusy] = useState<"" | "preview" | "send">("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [note, setNote] = useState<Note>(null);
@@ -82,25 +83,7 @@ export default function SendWeeklyReport({ store, week }: { store: string; week:
     </div>
   );
 
-  return (
-    <div style={{ marginTop: 18, padding: 16, border: "1px dashed rgba(201,162,39,.35)", borderRadius: 14, background: "rgba(15,32,64,.4)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-        <button className="btn-gold" type="button" disabled={!store || !!busy || noGroup}
-          onClick={() => call("preview", resend)} style={{ padding: "10px 22px", fontSize: 14 }}>
-          {busy === "preview" ? "Preparing preview…" : "Send weekly report to client group (Oli)"}
-        </button>
-        <span style={{ fontSize: 12, color: "var(--muted)" }}>
-          {!store ? "Select a store first." : week ? `Week of ${fmtDate(week)}` : "Last full week"}
-        </span>
-      </div>
-
-      {noGroup && <div style={{ marginTop: 10, fontSize: 13, color: "#fbbf24" }}>{NO_GROUP_TEXT}</div>}
-      {!preview && alreadySentLine}
-      {note && (
-        <div style={{ marginTop: 10, fontSize: 13, color: note.kind === "ok" ? "var(--gold)" : "#f87171" }}>{note.text}</div>
-      )}
-
-      {preview && typeof document !== "undefined" && createPortal(
+  const modalNode = preview && typeof document !== "undefined" && createPortal(
         <div role="dialog" aria-modal="true"
           style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(3,8,18,.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
           <div style={{ width: "min(560px, 100%)", maxHeight: "92vh", overflowY: "auto", background: "var(--navy-deep, #0b1830)", border: "1px solid rgba(201,162,39,.45)", borderRadius: 16, padding: 20 }}>
@@ -135,7 +118,51 @@ export default function SendWeeklyReport({ store, week }: { store: string; week:
           </div>
         </div>,
         document.body,
+      );
+
+  if (variant === "row") {
+    return (
+      <div style={{ minWidth: 190, maxWidth: 250 }}>
+        <button className="btn-gold" type="button" disabled={!store || !week || !!busy || noGroup}
+          title={!week ? "This upload has no week date" : undefined}
+          onClick={() => call("preview", resend)} style={{ padding: "6px 12px", fontSize: 12, borderRadius: 9, whiteSpace: "nowrap" }}>
+          {busy === "preview" ? "Preparing…" : "Send to group (Oli)"}
+        </button>
+        {noGroup && <div style={{ marginTop: 6, fontSize: 11.5, lineHeight: 1.4, color: "#fbbf24" }}>{NO_GROUP_TEXT}</div>}
+        {!preview && again && (
+          <div style={{ marginTop: 6, fontSize: 11.5, lineHeight: 1.4, color: "var(--gold)" }}>
+            Already sent on {again.sentAt ? fmtDateTime(again.sentAt, "Asia/Jakarta") : "an earlier date"}{" "}
+            <button type="button" onClick={sendAgain} disabled={!!busy}
+              style={{ padding: "2px 9px", borderRadius: 7, border: "1px solid var(--gold)", background: "transparent", color: "var(--gold)", fontWeight: 700, fontSize: 11.5, cursor: busy ? "default" : "pointer" }}>
+              {busy ? "…" : "Send again"}
+            </button>
+          </div>
+        )}
+        {note && <div style={{ marginTop: 6, fontSize: 11.5, lineHeight: 1.4, color: note.kind === "ok" ? "var(--gold)" : "#f87171" }}>{note.text}</div>}
+        {modalNode}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginTop: 18, padding: 16, border: "1px dashed rgba(201,162,39,.35)", borderRadius: 14, background: "rgba(15,32,64,.4)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+        <button className="btn-gold" type="button" disabled={!store || !!busy || noGroup}
+          onClick={() => call("preview", resend)} style={{ padding: "10px 22px", fontSize: 14 }}>
+          {busy === "preview" ? "Preparing preview…" : "Send weekly report to client group (Oli)"}
+        </button>
+        <span style={{ fontSize: 12, color: "var(--muted)" }}>
+          {!store ? "Select a store first." : week ? `Week of ${fmtDate(week)}` : "Last full week"}
+        </span>
+      </div>
+
+      {noGroup && <div style={{ marginTop: 10, fontSize: 13, color: "#fbbf24" }}>{NO_GROUP_TEXT}</div>}
+      {!preview && alreadySentLine}
+      {note && (
+        <div style={{ marginTop: 10, fontSize: 13, color: note.kind === "ok" ? "var(--gold)" : "#f87171" }}>{note.text}</div>
       )}
+
+      {modalNode}
     </div>
   );
 }
