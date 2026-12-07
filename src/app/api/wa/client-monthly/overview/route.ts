@@ -32,8 +32,8 @@ export async function GET(req: NextRequest) {
       weeks: [1, 2, 3, 4, 5].map((n) => {
         const w = s.weeks.find((x) => x.no === n);
         return w
-          ? { no: n, have: w.have.length, total: FILE_KEYS.length, missing: w.missing.map((k) => FILE_LABEL[k]) }
-          : { no: n, have: 0, total: FILE_KEYS.length, missing: FILE_KEYS.map((k) => FILE_LABEL[k]) };
+          ? { no: n, start: w.start, have: w.have.length, total: FILE_KEYS.length, missing: w.missing.map((k) => FILE_LABEL[k]) }
+          : { no: n, start: null, have: 0, total: FILE_KEYS.length, missing: FILE_KEYS.map((k) => FILE_LABEL[k]) };
       }),
     })),
   }, 200);

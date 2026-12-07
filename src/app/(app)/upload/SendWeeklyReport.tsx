@@ -18,8 +18,9 @@ const NO_GROUP_TEXT = "This client has no WhatsApp group yet. Link it in the ERP
 // number; this component only asks the ERP (through our server — the key never reaches the browser):
 // first a preview, then, after the admin confirms, the send. Never retries by itself.
 // The parent gives it key={store|week}, so choosing another store or week mounts it fresh (no stale preview).
-// variant "block": the big button under the upload form. variant "row": the compact button on each Upload Log row.
-export default function SendWeeklyReport({ store, week, variant = "block" }: { store: string; week: string; variant?: "block" | "row" }) {
+// variant "cell": "Send weekly" under each week of the client report table. variant "row": the compact button on each
+// Upload Log row. variant "block": a full-width button (not used at the moment).
+export default function SendWeeklyReport({ store, week, variant = "block" }: { store: string; week: string; variant?: "block" | "row" | "cell" }) {
   const [busy, setBusy] = useState<"" | "preview" | "send">("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [note, setNote] = useState<Note>(null);
@@ -119,6 +120,32 @@ export default function SendWeeklyReport({ store, week, variant = "block" }: { s
         </div>,
         document.body,
       );
+
+  if (variant === "cell") {
+    // One week cell of the "Weekly and monthly client report" table: short texts, the long one on hover.
+    const small = (c: string): React.CSSProperties => ({ marginTop: 5, fontSize: 11, lineHeight: 1.35, color: c, maxWidth: 130, marginLeft: "auto" });
+    return (
+      <div style={{ marginTop: 6 }}>
+        <button className="btn-gold" type="button" disabled={!week || !!busy || noGroup}
+          title={!week ? "These uploads have no week date" : noGroup ? NO_GROUP_TEXT : `Send the week of ${fmtDate(week)} to the client group (Oli)`}
+          onClick={() => call("preview", resend)} style={{ padding: "5px 11px", fontSize: 11.5, borderRadius: 9, whiteSpace: "nowrap" }}>
+          {busy === "preview" ? "Preparing…" : "Send weekly"}
+        </button>
+        {noGroup && <div style={small("#fbbf24")} title={NO_GROUP_TEXT}>No WhatsApp group yet</div>}
+        {!preview && again && (
+          <div style={small("var(--gold)")}>
+            Sent {again.sentAt ? fmtDate(again.sentAt, "Asia/Jakarta") : "before"}{" "}
+            <button type="button" onClick={sendAgain} disabled={!!busy}
+              style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: busy ? "default" : "pointer", fontSize: 11 }}>
+              {busy ? "…" : "Send again"}
+            </button>
+          </div>
+        )}
+        {note && !preview && <div style={small(note.kind === "ok" ? "var(--gold)" : "#f87171")}>{note.text}</div>}
+        {modalNode}
+      </div>
+    );
+  }
 
   if (variant === "row") {
     return (

@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { safeJson } from "@/lib/safeJson";
 import { MONTHS_ID, FILE_KEYS } from "@/lib/monthlyReport";
 import FinishMonthlyReport from "./FinishMonthlyReport";
+import SendWeeklyReport from "./SendWeeklyReport";
 
-type Week = { no: number; have: number; total: number; missing: string[] };
+type Week = { no: number; start: string | null; have: number; total: number; missing: string[] };
 type StoreRow = { store: string; done: number; ready: boolean; weeks: Week[] };
 type Overview = { month: { key: string; name: string; year: number }; needed: number; stores: StoreRow[] };
 
-// "Monthly client report": every store with uploads in a finished month — W1..W5 (all 5 files / n of 5 / nothing),
-// the number of complete weeks, and the "Finish all report" button of each store. Nothing is sent without a click.
+// "Weekly and monthly client report": every store with uploads in a finished month — W1..W5 (all 5 files / n of 5 / nothing),
+// the number of complete weeks, "Send weekly" under every week that has files, and the "Finish all report" button of each store. Nothing is sent without a click.
 // Defaults to the previous month; the current month is never offered. Admin screen only.
 export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number }) {
   // "Today" is only used to pick the default and the selectable range (the server re-checks every request).
@@ -58,10 +59,10 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
     <div className="panel" style={{ marginTop: 18 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16, marginBottom: 14 }}>
         <div style={{ maxWidth: 720 }}>
-          <h3 style={{ margin: 0 }}>Monthly client report</h3>
+          <h3 style={{ margin: 0 }}>Weekly and monthly client report</h3>
           <div className="hint" style={{ marginTop: 4 }}>
-            Files and the weekly report go out every week. When a month is over, send its monthly report here, once per store.
-            A store needs at least 4 weeks with all 5 files (Performa, SPOS, Ads, GMV Auto, Group Ads); weeks run Monday to Sunday
+            Send each week’s report under its week (it appears as soon as a week has files), and when the month is over send its
+            monthly report here, once per store. A store needs at least 4 weeks with all 5 files (Performa, SPOS, Ads, GMV Auto, Group Ads); weeks run Monday to Sunday
             and belong to the month of their Monday. Nothing is sent without your click.
           </div>
         </div>
@@ -93,11 +94,11 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
 
       {data && data.stores.length > 0 && (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 860 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1080 }}>
             <thead>
               <tr>
                 <th style={th}>Store</th>
-                {[1, 2, 3, 4, 5].map((n) => <th key={n} style={{ ...th, textAlign: "center" }}>W{n}</th>)}
+                {[1, 2, 3, 4, 5].map((n) => <th key={n} style={{ ...th, textAlign: "left" }}>W{n}</th>)}
                 <th style={{ ...th, textAlign: "right" }}>Complete</th>
                 <th style={th}>Monthly report</th>
               </tr>
@@ -110,9 +111,12 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
                     const complete = w.have === w.total;
                     const none = w.have === 0;
                     return (
-                      <td key={w.no} style={{ ...td, textAlign: "center", fontWeight: 700, fontSize: complete || none ? 18 : 14, color: complete ? "#4ade80" : none ? "#f87171" : "#fbbf24" }}
-                        title={complete ? "All 5 files" : none ? "Nothing uploaded" : `Missing: ${w.missing.join(", ")}`}>
-                        {complete ? "✓" : none ? "✗" : `${w.have}/${w.total}`}
+                      <td key={w.no} style={{ ...td, textAlign: "right", verticalAlign: "top" }}>
+                        <div style={{ fontWeight: 700, fontSize: complete || none ? 18 : 14, color: complete ? "#4ade80" : none ? "#f87171" : "#fbbf24" }}
+                          title={complete ? "All 5 files" : none ? "Nothing uploaded" : `Missing: ${w.missing.join(", ")}`}>
+                          {complete ? "✓" : none ? "✗" : `${w.have}/${w.total}`}
+                        </div>
+                        {!none && <SendWeeklyReport key={`${s.store}|${w.start}`} variant="cell" store={s.store} week={w.start || ""} />}
                       </td>
                     );
                   })}
@@ -126,7 +130,7 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
       )}
 
       <div className="hint" style={{ marginTop: 12 }}>
-        ✓ all {FILE_KEYS.length} files · 3/5 = three of the five files uploaded · ✗ nothing uploaded. Hover a cell to see what is missing.
+        ✓ all {FILE_KEYS.length} files · 3/5 = three of the five files uploaded · ✗ nothing uploaded. Hover a mark to see what is missing. “Send weekly” sends that week’s report to the client group (Oli).
       </div>
     </div>
   );
