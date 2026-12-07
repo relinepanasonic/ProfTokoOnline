@@ -3,7 +3,6 @@
 import { fmtDateTime } from "@/lib/dates";
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import SendWeeklyReport from "./SendWeeklyReport";
 
 // All source values the upload flows behind this page write to "uploads"
 // with (market_fee is a separate flow entirely and stays out of this log).
@@ -34,7 +33,7 @@ function categoryOf(source: UploadSource): Category {
 
 type UploadRow = {
   id: string; source: UploadSource; filename: string | null; row_count: number; created_at: string;
-  meta: { pic_client?: string; brand?: string; store_name?: string; bulan?: string; week?: string; year?: number; admin?: string; ads_level?: string; tanggal_mulai?: string } | null;
+  meta: { pic_client?: string; brand?: string; store_name?: string; bulan?: string; week?: string; year?: number; admin?: string; ads_level?: string } | null;
 };
 
 function fmtUploadTime(iso: string): string {
@@ -44,8 +43,7 @@ function fmtUploadTime(iso: string): string {
 // Shared Upload Log — same grouped-batch table on both "Upload by Admin"
 // and "Upload Here". clientId scopes the query; bump refreshKey after a
 // successful upload elsewhere on the page to make this refetch.
-// canSendReport (admins only): adds the "Send to group (Oli)" button on each Store / Ads Performance row.
-export default function UploadLogTable({ clientId, refreshKey, variant = "full", canSendReport = false }: { clientId: string; refreshKey?: number; variant?: "full" | "compact"; canSendReport?: boolean }) {
+export default function UploadLogTable({ clientId, refreshKey, variant = "full" }: { clientId: string; refreshKey?: number; variant?: "full" | "compact" }) {
   const [supabase] = useState(() => createClient());
   const [uploads, setUploads] = useState<UploadRow[]>([]);
   const [flt, setFlt] = useState({ year: "", month: "", week: "", owner: "", brand: "", store: "", category: "" });
@@ -108,7 +106,6 @@ export default function UploadLogTable({ clientId, refreshKey, variant = "full",
   type UploadGroup = {
     key: string; ids: string[]; created_at: string; category: Category;
     bulan?: string; week?: string; year?: number; admin?: string; pic_client?: string; store_name?: string;
-    start?: string; // Monday of the uploaded week (uploads.meta.tanggal_mulai), for the weekly report
     files: { source: UploadSource; filename: string | null; ads_level?: string }[];
   };
   const shownGroups: UploadGroup[] = (() => {
@@ -122,8 +119,6 @@ export default function UploadLogTable({ clientId, refreshKey, variant = "full",
         map.set(key, g);
       }
       g.ids.push(u.id);
-      const mon = (u.meta?.tanggal_mulai || "").slice(0, 10);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(mon) && (!g.start || mon > g.start)) g.start = mon;
       g.files.push({ source: u.source, filename: u.filename, ads_level: u.meta?.ads_level });
       // Show the most recent file's timestamp — with category+period
       // grouping (no time-window limit), a group can span multiple upload
@@ -232,7 +227,7 @@ export default function UploadLogTable({ clientId, refreshKey, variant = "full",
           <thead>
             <tr>
               <th>Time Upload</th><th>Type</th><th>Month</th><th>Week</th><th>Admin</th>
-              <th>File</th><th>Tipe</th><th>Owner</th><th>Store</th>{canSendReport && <th>Weekly report</th>}<th></th>
+              <th>File</th><th>Tipe</th><th>Owner</th><th>Store</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -268,19 +263,11 @@ export default function UploadLogTable({ clientId, refreshKey, variant = "full",
                 </td>
                 <td>{g.pic_client || "—"}</td>
                 <td style={{ fontWeight: 700, color: "#fff" }}>{g.store_name || "—"}</td>
-                {canSendReport && (
-                  <td>
-                    {(g.category === "store" || g.category === "ads") && g.store_name
-                      // key = store|week: another store or week mounts a fresh sender (no stale preview)
-                      ? <SendWeeklyReport key={`${g.store_name}|${g.start || ""}`} variant="row" store={g.store_name} week={g.start || ""} />
-                      : <span style={{ color: "var(--muted)" }}>—</span>}
-                  </td>
-                )}
                 <td><button onClick={() => delUploads(g.ids)} style={delBtnStyle}>Delete</button></td>
               </tr>
             ))}
             {shownGroups.length === 0 && (
-              <tr><td colSpan={canSendReport ? 11 : 10} style={{ color: "var(--muted)", textAlign: "center", padding: 20 }}>
+              <tr><td colSpan={10} style={{ color: "var(--muted)", textAlign: "center", padding: 20 }}>
                 {uploads.length ? "No uploads match these filters" : "No uploads yet"}
               </td></tr>
             )}

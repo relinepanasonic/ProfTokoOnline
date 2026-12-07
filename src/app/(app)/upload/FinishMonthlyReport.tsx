@@ -21,8 +21,8 @@ const NO_GROUP = "This client has no WhatsApp group yet. Link it in the ERP (Opt
 // that month have all 5 files. Click = build the PDF (our server), then send it (our server -> the ERP; the key never
 // reaches the browser). A person clicks every time; nothing is sent automatically or retried by itself.
 // The parent gives it key={store|month}, so choosing another store or month mounts it fresh.
-// variant "row": the compact cell of the Monthly client report table (group name above the button).
-export default function FinishMonthlyReport({ store, month, variant = "block" }: { store: string; month?: string; variant?: "block" | "row" }) {
+// It is the last cell of the client report table; `listed` is this store's row in the ERP group list (if it loaded).
+export default function FinishMonthlyReport({ store, month, listed, stamp = 0 }: { store: string; month?: string; listed?: { group: string | null; erpUrl: string | null }; stamp?: number }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [busy, setBusy] = useState<"" | "build" | "send">("");
@@ -43,7 +43,7 @@ export default function FinishMonthlyReport({ store, month, variant = "block" }:
   }, [store, month]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, stamp]); // stamp: the tab got focus again
 
   async function run(resend: boolean) {
     if (lock.current || !status) return; // one request at a time: a double click can never send twice
@@ -90,7 +90,7 @@ export default function FinishMonthlyReport({ store, month, variant = "block" }:
         setOfferAgain(true);
         await load();
       } else if (res.status === 409 && d.error === "pdf_off") {
-        setNote({ kind: "warn", text: "Sending PDF is switched off in the ERP (WA Control > Founder). Ask the founder." });
+        setNote({ kind: "warn", text: "Sending PDF is switched off in the ERP (WA Control > Founder)." });
       } else if (res.status === 409 && d.error === "not_ready") {
         setNote({ kind: "err", text: msg || "This month is not ready yet." });
         await load();
@@ -116,11 +116,15 @@ export default function FinishMonthlyReport({ store, month, variant = "block" }:
 
   const erp = status?.erp;
   const sent = erp?.status === "sent";
-  const noGroup = !!erp && !erp.canSend && !sent;
+  // The fresh group list wins; without it, the monthly status. An error never turns into "no group".
+  const group = listed?.group || erp?.group || null;
+  const noGroup = !sent && (listed ? !listed.group : !!erp && !erp.canSend && !erp.group);
+  const blocked = !sent && !noGroup && !!erp && !erp.canSend && !listed?.group;
+  const erpLink = listed?.erpUrl || ERP_LINK;
   const done = status?.weeks.done ?? 0;
   const needed = status?.weeks.needed ?? 4;
   const retry = kept && !!note && note.kind === "err";
-  const disabled = !store || !status || !status.ready || noGroup || !!busy;
+  const disabled = !store || !status || !status.ready || noGroup || blocked || !!busy;
 
   let label = "Finish all report";
   if (busy === "build") label = "Generating the report…";
@@ -128,80 +132,35 @@ export default function FinishMonthlyReport({ store, month, variant = "block" }:
   else if (status && !status.ready) label = `Finish all report (${done} of ${needed} weeks)`;
   else if (retry) label = "Try again";
 
-  const monthLabel = status ? `${status.month.name} ${status.month.year}` : "";
-
-  if (variant === "row") {
-    const small = (c: string): React.CSSProperties => ({ marginTop: 6, fontSize: 11.5, lineHeight: 1.4, color: c });
-    return (
-      <div style={{ minWidth: 230, maxWidth: 300 }}>
-        {(erp?.group) && <div style={{ fontSize: 12, color: "#4ade80", marginBottom: 6 }}>● {erp.group}</div>}
-        {sent ? (
-          <div style={{ fontSize: 12.5, color: "var(--gold)", fontWeight: 700 }}>
-            ✓ Sent on {sentOnLabel(erp?.sentAt || undefined)}{" "}
-            <button type="button" onClick={sendAgain} disabled={!!busy}
-              style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: busy ? "default" : "pointer", fontSize: 11.5, fontWeight: 600 }}>
-              {busy ? "…" : "Send again"}
-            </button>
-          </div>
-        ) : (
-          <button className="btn-gold" type="button" disabled={disabled} onClick={() => run(false)}
-            title={status && !status.ready ? `Needs ${needed} weeks with all 5 files (Performa, SPOS, Ads, GMV Auto, Group Ads)` : undefined}
-            style={{ padding: "7px 14px", fontSize: 12.5, borderRadius: 9, whiteSpace: "nowrap" }}>
-            {label}
-          </button>
-        )}
-        {loadErr && <div style={small("#f87171")}>{loadErr}</div>}
-        {status?.erpError && <div style={small("#fbbf24")}>{status.erpError}</div>}
-        {noGroup && <div style={small("#fbbf24")}>{NO_GROUP} <a href={ERP_LINK} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></div>}
-        {note && (
-          <div style={small(note.kind === "ok" ? "var(--gold)" : note.kind === "warn" ? "#fbbf24" : "#f87171")}>
-            {note.text}
-            {note.erpLink && <> <a href={ERP_LINK} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></>}
-            {offerAgain && !sent && (
-              <> <button type="button" onClick={sendAgain} disabled={!!busy}
-                style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}>Send again</button></>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
-
+  const small = (c: string): React.CSSProperties => ({ marginTop: 6, fontSize: 11.5, lineHeight: 1.4, color: c });
   return (
-    <div style={{ marginTop: 14, padding: 16, border: "1px dashed rgba(201,162,39,.35)", borderRadius: 14, background: "rgba(15,32,64,.4)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-        {sent ? (
-          <div style={{ fontSize: 14, color: "var(--gold)", fontWeight: 700 }}>
-            ✓ Sent to {erp?.group || "the client group"} on {sentOnLabel(erp?.sentAt || undefined)}
-            {" "}
-            <button type="button" onClick={sendAgain} disabled={!!busy}
-              style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: busy ? "default" : "pointer", fontSize: 12.5, fontWeight: 600 }}>
-              {busy ? "…" : "Send again"}
-            </button>
-          </div>
-        ) : (
-          <button className="btn-gold" type="button" disabled={disabled} onClick={() => run(false)}
-            title={status && !status.ready ? `Needs ${needed} weeks with all 5 files (Performa, SPOS, Ads, GMV Auto, Group Ads)` : undefined}
-            style={{ padding: "10px 22px", fontSize: 14 }}>
-            {label}
+    <div style={{ minWidth: 230, maxWidth: 300 }}>
+      {group && <div style={{ fontSize: 12, color: "#4ade80", marginBottom: 6 }}>● {group}</div>}
+      {sent ? (
+        <div style={{ fontSize: 12.5, color: "var(--gold)", fontWeight: 700 }}>
+          ✓ Sent to {group || "the client group"} on {sentOnLabel(erp?.sentAt || undefined)}{" "}
+          <button type="button" onClick={sendAgain} disabled={!!busy}
+            style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: busy ? "default" : "pointer", fontSize: 11.5, fontWeight: 600 }}>
+            {busy ? "…" : "Send again"}
           </button>
-        )}
-        <span style={{ fontSize: 12, color: "var(--muted)" }}>
-          {!store ? "Select a store first." : monthLabel ? `Monthly report · ${monthLabel}` : "Monthly report"}
-          {erp?.group && !sent ? ` · to ${erp.group}` : ""}
-        </span>
-      </div>
-
-      {loadErr && <div style={{ marginTop: 10, fontSize: 13, color: "#f87171" }}>{loadErr}</div>}
-      {status?.erpError && <div style={{ marginTop: 10, fontSize: 12.5, color: "#fbbf24" }}>{status.erpError}</div>}
-      {noGroup && <div style={{ marginTop: 10, fontSize: 13, color: "#fbbf24" }}>{NO_GROUP} <a href={ERP_LINK} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></div>}
+        </div>
+      ) : (
+        <button className="btn-gold" type="button" disabled={disabled} onClick={() => run(false)}
+          title={status && !status.ready ? `Needs ${needed} weeks with all 5 files (Performa, SPOS, Ads, GMV Auto, Group Ads)` : undefined}
+          style={{ padding: "7px 14px", fontSize: 12.5, borderRadius: 9, whiteSpace: "nowrap" }}>
+          {label}
+        </button>
+      )}
+      {loadErr && <div style={small("#f87171")}>{loadErr}</div>}
+      {status?.erpError && <div style={small("#fbbf24")}>{status.erpError}</div>}
+      {noGroup && <div style={small("#fbbf24")}>{NO_GROUP} <a href={erpLink} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></div>}
       {note && (
-        <div style={{ marginTop: 10, fontSize: 13, color: note.kind === "ok" ? "var(--gold)" : note.kind === "warn" ? "#fbbf24" : "#f87171" }}>
+        <div style={small(note.kind === "ok" ? "var(--gold)" : note.kind === "warn" ? "#fbbf24" : "#f87171")}>
           {note.text}
-          {note.erpLink && <> <a href={ERP_LINK} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></>}
+          {note.erpLink && <> <a href={erpLink} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></>}
           {offerAgain && !sent && (
             <> <button type="button" onClick={sendAgain} disabled={!!busy}
-              style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 12.5, fontWeight: 600 }}>Send again</button></>
+              style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}>Send again</button></>
           )}
         </div>
       )}

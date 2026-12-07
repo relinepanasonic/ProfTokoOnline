@@ -23,6 +23,27 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
   const [data, setData] = useState<Overview | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
+  const [groups, setGroups] = useState<Record<string, { group: string | null; erpUrl: string | null }>>({});
+  const [stamp, setStamp] = useState(0); // +1 each time the browser tab gets focus again
+
+  useEffect(() => {
+    const onFocus = () => setStamp((n) => n + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  // The ERP's group list. A failure keeps what we had and shows nothing extra.
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/wa-groups", { cache: "no-store" });
+        const d = await safeJson(res);
+        if (!off && res.ok && d.ok === true) setGroups(d.groups as unknown as Record<string, { group: string | null; erpUrl: string | null }>);
+      } catch { /* nothing extra */ }
+    })();
+    return () => { off = true; };
+  }, [stamp]);
 
   // Months of `year` that are finished (before the current month).
   const maxMonth = year < curY ? 12 : year === curY ? curM - 1 : 0;
@@ -116,12 +137,12 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
                           title={complete ? "All 5 files" : none ? "Nothing uploaded" : `Missing: ${w.missing.join(", ")}`}>
                           {complete ? "✓" : none ? "✗" : `${w.have}/${w.total}`}
                         </div>
-                        {!none && <SendWeeklyReport key={`${s.store}|${w.start}`} variant="cell" store={s.store} week={w.start || ""} />}
+                        {!none && <SendWeeklyReport key={`${s.store}|${w.start || w.no}`} store={s.store} week={w.start || ""} group={groups[s.store]?.group} />}
                       </td>
                     );
                   })}
                   <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{s.done}</td>
-                  <td style={td}><FinishMonthlyReport key={`${s.store}|${data.month.key}`} store={s.store} month={data.month.key} variant="row" /></td>
+                  <td style={td}><FinishMonthlyReport key={`${s.store}|${data.month.key}`} store={s.store} month={data.month.key} listed={groups[s.store]} stamp={stamp} /></td>
                 </tr>
               ))}
             </tbody>

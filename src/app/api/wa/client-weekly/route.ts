@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { NO_STORE } from "@/lib/erpAuth";
+import { rebuildWeek } from "@/lib/weeklyRebuild";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,9 @@ const ERP_BASE_URL = (process.env.ERP_BASE_URL || "https://erp.profesoronline.id
 const ERP_CLIENT_ID = process.env.ERP_CLIENT_ID || "92213048-a91b-4202-9b47-8d1c38671082"; // Prof Toko Online
 const ALLOWED_ROLES = ["superadmin", "client_admin", "advertiser"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const ERP_TIMEOUT_MS = 50_000;
+// One request has 60 s: the rebuild may use up to REBUILD_MS, the ERP gets what is left of TOTAL_MS.
+const TOTAL_MS = 55_000;
+const REBUILD_MS = 30_000;
 
 function validMonday(s: string): boolean {
   if (!DATE_RE.test(s)) return false;
@@ -69,6 +72,14 @@ export async function POST(req: NextRequest) {
   const payload: Record<string, unknown> = { source: "dashboard", store, workspace: "", action, resend, sentBy };
   if (week) payload.week = week;
 
+  // Rebuild that week's numbers before the ERP reads them. Without a week the ERP picks last week itself.
+  const started = Date.now();
+  if (week) {
+    const built = await rebuildWeek(store, week, REBUILD_MS);
+    if (built === "timeout") return json({ error: "preparing", message: "Still preparing this week's numbers. Nothing was sent — press again." }, 503);
+    if (built === "error") return json({ error: "rebuild_failed", message: "Could not rebuild this week's numbers. Nothing was sent — try again." }, 500);
+  }
+
   let res: Response;
   try {
     res = await fetch(`${ERP_BASE_URL}/api/v1/erp/wa/client-weekly`, {
@@ -77,7 +88,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify(payload),
       redirect: "manual", // never let the Bearer key follow a redirect to another host
       cache: "no-store",
-      signal: AbortSignal.timeout(ERP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(TOTAL_MS - (Date.now() - started)),
     });
   } catch (e) {
     console.error("client-weekly: ERP unreachable:", e instanceof Error ? e.message : e);

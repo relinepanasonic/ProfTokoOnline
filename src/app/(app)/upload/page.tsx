@@ -415,7 +415,7 @@ export default function UploadPage() {
 
       <MonthlyReportPanel refreshKey={logRefreshKey} />
 
-      <UploadLogTable clientId={clientId} refreshKey={logRefreshKey} canSendReport />
+      <UploadLogTable clientId={clientId} refreshKey={logRefreshKey} />
       </>}
     </>
   );

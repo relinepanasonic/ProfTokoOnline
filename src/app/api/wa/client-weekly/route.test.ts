@@ -22,6 +22,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const fetchMock = vi.fn();
+const rebuild = vi.fn();
+vi.mock("@/lib/weeklyRebuild", () => ({ rebuildWeek: (...a: unknown[]) => rebuild(...a) }));
 
 function post(body: unknown, raw?: string) {
   return new NextRequest(new URL("/api/wa/client-weekly", "http://localhost"), {
@@ -44,9 +46,27 @@ describe("POST /api/wa/client-weekly", () => {
     state.profile = { role: "client_admin", display_name: "Vani", email: "vani@example.com" };
     state.storeKnown = true;
     fetchMock.mockReset(); storeQuery.mockReset();
+    rebuild.mockReset(); rebuild.mockResolvedValue("ok");
     vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("rebuilds the week before calling the ERP", async () => {
+    erp(200, PREVIEW);
+    const { POST } = await import("./route");
+    await POST(post({ store: "onat.hardware", week: "2026-11-02", action: "preview" }));
+    expect(rebuild).toHaveBeenCalledWith("onat.hardware", "2026-11-02", expect.any(Number));
+    expect(rebuild.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[0]);
+  });
+
+  it.each([["timeout", 503, "preparing"], ["error", 500, "rebuild_failed"]])("does not call the ERP when the rebuild ends in %s", async (r, status, code) => {
+    rebuild.mockResolvedValue(r);
+    const { POST } = await import("./route");
+    const res = await POST(post({ store: "onat.hardware", week: "2026-11-02", action: "send" }));
+    expect(res.status).toBe(status);
+    expect((await res.json()).error).toBe(code);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it("401 without a session, and never calls the ERP", async () => {
     state.user = null;
