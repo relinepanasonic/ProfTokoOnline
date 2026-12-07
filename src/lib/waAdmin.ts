@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NO_STORE } from "@/lib/erpAuth";
-import { weekCompleteness, type Completeness, type UploadLite, type MonthRef } from "@/lib/monthlyReport";
+import { jakartaToday } from "@/lib/weeklyReport";
+import { weekCompleteness, resolveMonth, type Completeness, type UploadLite, type MonthRef } from "@/lib/monthlyReport";
 
 // Shared by the admin-only /api/wa/client-monthly routes (the "Finish all report" button).
 
@@ -53,4 +54,39 @@ export async function storeCompleteness(supabase: SupabaseClient, store: string,
     if (page.length < 1000) break;
   }
   return weekCompleteness(rows, month);
+}
+
+/** The month a request asks for (?month= / form field), default the previous one; null when it is not a finished month. */
+export function monthFromRequest(key: string | null | undefined): MonthRef | null {
+  return resolveMonth(jakartaToday(), key);
+}
+
+export type StoreMonth = { store: string } & Completeness;
+
+/** Every store with uploads in `month`, with its weeks (one paged read of the tenant's weekly uploads). */
+export async function tenantCompleteness(supabase: SupabaseClient, month: MonthRef): Promise<StoreMonth[]> {
+  const byStore = new Map<string, UploadLite[]>();
+  for (let from = 0; from < 50_000; from += 1000) {
+    const { data, error } = await supabase.from("uploads")
+      .select("source,meta")
+      .eq("client_id", ERP_CLIENT_ID)
+      .in("source", ["perf", "spos", "ads", "ads_group"])
+      .in("meta->>year", [String(month.year), String(month.year - 1)])
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    const page = (data as UploadLite[]) || [];
+    for (const u of page) {
+      const s = u.meta?.store_name;
+      if (!s) continue;
+      const arr = byStore.get(s); if (arr) arr.push(u); else byStore.set(s, [u]);
+    }
+    if (page.length < 1000) break;
+  }
+  const out: StoreMonth[] = [];
+  for (const [store, rows] of byStore) {
+    const c = weekCompleteness(rows, month);
+    if (c.weeks.length > 0) out.push({ store, ...c });
+  }
+  return out.sort((a, b) => a.store.localeCompare(b.store));
 }

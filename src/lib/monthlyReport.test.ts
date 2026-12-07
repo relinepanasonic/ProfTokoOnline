@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { previousMonth, weekCompleteness, fileKeyOf, monthlyFileName, type UploadLite } from "./monthlyReport";
+import { previousMonth, resolveMonth, parseMonthKey, weekCompleteness, fileKeyOf, monthlyFileName, type UploadLite } from "./monthlyReport";
 
 describe("previousMonth", () => {
   it("is the month before today, never the current one", () => {
@@ -81,5 +81,20 @@ describe("monthlyFileName", () => {
   it("is Laporan-Bulanan-{store}-{YYYY-MM}.pdf with a safe store part", () => {
     expect(monthlyFileName("onat.hardware", "2026-11")).toBe("Laporan-Bulanan-onat-hardware-2026-11.pdf");
     expect(monthlyFileName("Toko A/B ", "2026-11")).toBe("Laporan-Bulanan-Toko-A-B-2026-11.pdf");
+  });
+});
+
+describe("resolveMonth", () => {
+  it("defaults to the previous month and accepts any finished month", () => {
+    expect(resolveMonth("2026-12-07")?.key).toBe("2026-11");
+    expect(resolveMonth("2026-12-07", "2026-03")?.name).toBe("Maret");
+    expect(resolveMonth("2026-12-07", "2025-12")?.key).toBe("2025-12");
+  });
+  it("refuses the current month, the future and junk", () => {
+    expect(resolveMonth("2026-12-07", "2026-12")).toBeNull();
+    expect(resolveMonth("2026-12-07", "2027-01")).toBeNull();
+    expect(resolveMonth("2026-12-07", "2026-13")).toBeNull();
+    expect(resolveMonth("2026-12-07", "nope")).toBeNull();
+    expect(parseMonthKey("2026-00")).toBeNull();
   });
 });

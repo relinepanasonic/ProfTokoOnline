@@ -20,8 +20,9 @@ const NO_GROUP = "This client has no WhatsApp group yet. Link it in the ERP (Opt
 // weekly report sent -> month finished -> this button -> sent to Oli. The button is enabled when at least 4 weeks of
 // that month have all 5 files. Click = build the PDF (our server), then send it (our server -> the ERP; the key never
 // reaches the browser). A person clicks every time; nothing is sent automatically or retried by itself.
-// The parent gives it key={store}, so choosing another store mounts it fresh.
-export default function FinishMonthlyReport({ store }: { store: string }) {
+// The parent gives it key={store|month}, so choosing another store or month mounts it fresh.
+// variant "row": the compact cell of the Monthly client report table (group name above the button).
+export default function FinishMonthlyReport({ store, month, variant = "block" }: { store: string; month?: string; variant?: "block" | "row" }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [busy, setBusy] = useState<"" | "build" | "send">("");
@@ -34,12 +35,12 @@ export default function FinishMonthlyReport({ store }: { store: string }) {
   const load = useCallback(async () => {
     if (!store) return;
     try {
-      const res = await fetch(`/api/wa/client-monthly?store=${encodeURIComponent(store)}`, { cache: "no-store" });
+      const res = await fetch(`/api/wa/client-monthly?store=${encodeURIComponent(store)}${month ? `&month=${month}` : ""}`, { cache: "no-store" });
       const d = await safeJson(res);
       if (!res.ok) { setLoadErr(typeof d.message === "string" ? d.message : `Could not load the status (${res.status}).`); return; }
       setLoadErr(""); setStatus(d as unknown as Status);
     } catch { setLoadErr("Network error while loading the monthly status."); }
-  }, [store]);
+  }, [store, month]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
@@ -53,7 +54,7 @@ export default function FinishMonthlyReport({ store }: { store: string }) {
       if (!pdf.current || pdf.current.key !== status.month.key) {
         setBusy("build");
         const res = await fetch("/api/wa/client-monthly/pdf", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, month: status.month.key }),
         });
         if (!res.ok) {
           const d = await safeJson(res).catch(() => ({} as Record<string, unknown>));
@@ -128,6 +129,43 @@ export default function FinishMonthlyReport({ store }: { store: string }) {
   else if (retry) label = "Try again";
 
   const monthLabel = status ? `${status.month.name} ${status.month.year}` : "";
+
+  if (variant === "row") {
+    const small = (c: string): React.CSSProperties => ({ marginTop: 6, fontSize: 11.5, lineHeight: 1.4, color: c });
+    return (
+      <div style={{ minWidth: 230, maxWidth: 300 }}>
+        {(erp?.group) && <div style={{ fontSize: 12, color: "#4ade80", marginBottom: 6 }}>● {erp.group}</div>}
+        {sent ? (
+          <div style={{ fontSize: 12.5, color: "var(--gold)", fontWeight: 700 }}>
+            ✓ Sent on {sentOnLabel(erp?.sentAt || undefined)}{" "}
+            <button type="button" onClick={sendAgain} disabled={!!busy}
+              style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: busy ? "default" : "pointer", fontSize: 11.5, fontWeight: 600 }}>
+              {busy ? "…" : "Send again"}
+            </button>
+          </div>
+        ) : (
+          <button className="btn-gold" type="button" disabled={disabled} onClick={() => run(false)}
+            title={status && !status.ready ? `Needs ${needed} weeks with all 5 files (Performa, SPOS, Ads, GMV Auto, Group Ads)` : undefined}
+            style={{ padding: "7px 14px", fontSize: 12.5, borderRadius: 9, whiteSpace: "nowrap" }}>
+            {label}
+          </button>
+        )}
+        {loadErr && <div style={small("#f87171")}>{loadErr}</div>}
+        {status?.erpError && <div style={small("#fbbf24")}>{status.erpError}</div>}
+        {noGroup && <div style={small("#fbbf24")}>{NO_GROUP} <a href={ERP_LINK} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></div>}
+        {note && (
+          <div style={small(note.kind === "ok" ? "var(--gold)" : note.kind === "warn" ? "#fbbf24" : "#f87171")}>
+            {note.text}
+            {note.erpLink && <> <a href={ERP_LINK} target="_blank" rel="noreferrer" style={{ color: "var(--gold)" }}>Open the ERP</a></>}
+            {offerAgain && !sent && (
+              <> <button type="button" onClick={sendAgain} disabled={!!busy}
+                style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}>Send again</button></>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div style={{ marginTop: 14, padding: 16, border: "1px dashed rgba(201,162,39,.35)", borderRadius: 14, background: "rgba(15,32,64,.4)" }}>

@@ -1,8 +1,7 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { jakartaToday } from "@/lib/weeklyReport";
-import { previousMonth, monthlyFileName, MAX_PDF_BYTES } from "@/lib/monthlyReport";
-import { ERP_BASE_URL, ERP_TIMEOUT_MS, json, requireAdmin, storeInTenant, storeCompleteness } from "@/lib/waAdmin";
+import { monthlyFileName, MAX_PDF_BYTES } from "@/lib/monthlyReport";
+import { ERP_BASE_URL, ERP_TIMEOUT_MS, json, requireAdmin, storeInTenant, storeCompleteness, monthFromRequest } from "@/lib/waAdmin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,10 +11,10 @@ export const maxDuration = 60;
 // The admin's "Finish all report" (monthly client report) button, server side. The ERP key never
 // reaches the browser: every ERP call is made here.
 //
-//   GET  /api/wa/client-monthly?store=...            status: weeks done + the ERP's {group, status, sentAt, canSend}
+//   GET  /api/wa/client-monthly?store=...            status (?month=YYYY-MM, default previous): weeks done + the ERP's {group, status, sentAt, canSend}
 //   POST /api/wa/client-monthly  (multipart)         store, month=YYYY-MM, resend=1?, file=<the PDF>  -> ERP
 //
-// Only the PREVIOUS month is ever offered, and a send needs at least 4 complete weeks (5 files each)
+// Only only a FINISHED month (default: the previous one) is ever offered, and a send needs at least 4 complete weeks (5 files each)
 // — checked again here, not just on the screen. Never retries; a person clicks.
 // NOT under /api/erp/* (that prefix skips the login check).
 // =====================================================================
@@ -31,7 +30,8 @@ export async function GET(req: NextRequest) {
   if (!store || store.length > 200) return json({ error: "bad_request", message: "store is required" }, 400);
   if (!(await storeInTenant(supabase, store))) return json({ error: "bad_request", message: "Unknown store" }, 400);
 
-  const month = previousMonth(jakartaToday());
+  const month = monthFromRequest(req.nextUrl.searchParams.get("month"));
+  if (!month) return json({ error: "bad_request", message: "month must be a finished month, as YYYY-MM" }, 400);
   let comp;
   try { comp = await storeCompleteness(supabase, store, month); }
   catch { return json({ error: "server_error", message: "Could not read the uploads." }, 500); }
@@ -87,8 +87,8 @@ export async function POST(req: NextRequest) {
   const resend = str(form.get("resend")) === "1";
   const file = form.get("file");
 
-  const month = previousMonth(jakartaToday());
-  if (monthKey !== month.key) return json({ error: "bad_request", message: `Only the previous month (${month.key}) can be sent.` }, 400);
+  const month = monthFromRequest(monthKey || "none");
+  if (!month) return json({ error: "bad_request", message: "Only a finished month can be sent." }, 400);
   if (!(file instanceof File)) return json({ error: "bad_request", message: "The PDF is missing." }, 400);
   if (file.size === 0) return json({ error: "bad_request", message: "The PDF is empty." }, 400);
   if (file.size > MAX_PDF_BYTES) return json({ error: "too_large", message: "The PDF is larger than 3.5 MB." }, 413);

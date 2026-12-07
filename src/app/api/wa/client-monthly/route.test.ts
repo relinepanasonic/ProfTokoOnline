@@ -88,6 +88,16 @@ describe("/api/wa/client-monthly", () => {
       expect(init.headers.Authorization).toBe(`Bearer ${KEY}`);
     });
 
+    it("takes ?month= for a finished month and refuses the current one", async () => {
+      erp(200, { group: "G", status: "not_sent", sentAt: null, canSend: true });
+      const { GET } = await import("./route");
+      const ok = await GET(new NextRequest(new URL("/api/wa/client-monthly?store=onat.hardware&month=2026-10", "http://localhost")));
+      expect(ok.status).toBe(200);
+      expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get("month")).toBe("2026-10");
+      const bad = await GET(new NextRequest(new URL("/api/wa/client-monthly?store=onat.hardware&month=2026-12", "http://localhost")));
+      expect(bad.status).toBe(400);
+    });
+
     it("not ready with 2 weeks", async () => {
       state.uploads = [...fullWeek("Week 1"), ...fullWeek("Week 2")];
       erp(200, { group: null, status: "not_sent", sentAt: null, canSend: false });

@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { buildReportPdf } from "@/lib/buildReportPdf";
-import { jakartaToday } from "@/lib/weeklyReport";
-import { previousMonth, monthlyFileName, MAX_PDF_BYTES } from "@/lib/monthlyReport";
-import { ERP_CLIENT_ID, NO_STORE_HEADERS, json, requireAdmin, storeInTenant, storeCompleteness } from "@/lib/waAdmin";
+import { monthlyFileName, MAX_PDF_BYTES } from "@/lib/monthlyReport";
+import { ERP_CLIENT_ID, NO_STORE_HEADERS, json, requireAdmin, storeInTenant, storeCompleteness, monthFromRequest } from "@/lib/waAdmin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// POST /api/wa/client-monthly/pdf  { store }
+// POST /api/wa/client-monthly/pdf  { store, month? }
 // Step 1 of "Finish all report": builds the monthly report PDF of one store for the PREVIOUS month (all its weeks,
 // the same deck as the Dashboard's Report button, in Indonesian) and returns it to the admin's browser, which keeps
 // it and passes it to POST /api/wa/client-monthly. Nothing is sent to the ERP here.
@@ -18,13 +17,14 @@ export async function POST(req: NextRequest) {
   const auth = await requireAdmin(supabase);
   if ("res" in auth) return auth.res;
 
-  let body: { store?: unknown } = {};
+  let body: { store?: unknown; month?: unknown } = {};
   try { body = await req.json(); } catch { return json({ error: "bad_request", message: "Invalid JSON" }, 400); }
   const store = typeof body.store === "string" ? body.store.trim() : "";
   if (!store || store.length > 200) return json({ error: "bad_request", message: "store is required" }, 400);
   if (!(await storeInTenant(supabase, store))) return json({ error: "bad_request", message: "Unknown store" }, 400);
 
-  const month = previousMonth(jakartaToday());
+  const month = monthFromRequest(typeof body.month === "string" ? body.month : null);
+  if (!month) return json({ error: "bad_request", message: "month must be a finished month, as YYYY-MM" }, 400);
   try {
     const comp = await storeCompleteness(supabase, store, month);
     if (!comp.ready) return json({ error: "not_ready", message: `Only ${comp.done} of ${comp.needed} weeks have all 5 files.` }, 409);

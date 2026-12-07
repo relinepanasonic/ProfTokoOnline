@@ -14,7 +14,7 @@ import { useLang } from "@/lib/i18n";
 import { safeJson } from "@/lib/safeJson";
 import { refreshAfterUpload } from "@/lib/uploadClient";
 import SendWeeklyReport from "./SendWeeklyReport";
-import FinishMonthlyReport from "./FinishMonthlyReport";
+import MonthlyReportPanel from "./MonthlyReportPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -400,9 +400,6 @@ export default function UploadPage() {
         {/* Weekly report to the client's WhatsApp group (sent by the ERP from Oli's number).
             Sits right under the upload result so it is the next step once the week is uploaded. */}
         <SendWeeklyReport key={`${manual.store_name}|${isBaseline ? "" : manual.tanggal_mulai}`} store={manual.store_name} week={isBaseline ? "" : manual.tanggal_mulai} />
-
-        {/* Monthly report ("Finish all report") for the same store — previous month only, 4 complete weeks needed. */}
-        <FinishMonthlyReport key={manual.store_name} store={manual.store_name} />
       </div>
 
       {/* Card 3 / 4: Finance Performa + Ops Performa — Sultan | King |
@@ -420,6 +417,8 @@ export default function UploadPage() {
           </div>
         </div>
       )}
+
+      <MonthlyReportPanel refreshKey={logRefreshKey} />
 
       <UploadLogTable clientId={clientId} refreshKey={logRefreshKey} canSendReport />
       </>}

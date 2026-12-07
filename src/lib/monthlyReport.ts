@@ -21,6 +21,24 @@ export function previousMonth(today: string): MonthRef {
   return { year, month, name: MONTHS_ID[month - 1], key: `${year}-${String(month).padStart(2, "0")}` };
 }
 
+/** "2026-11" -> MonthRef, or null when malformed. */
+export function parseMonthKey(key: string | null | undefined): MonthRef | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(key || "");
+  if (!m) return null;
+  const year = Number(m[1]), month = Number(m[2]);
+  if (month < 1 || month > 12) return null;
+  return { year, month, name: MONTHS_ID[month - 1], key: `${year}-${m[2]}` };
+}
+
+/** The month asked for (default: the previous one). Only FINISHED months are valid: never the current or a future month. */
+export function resolveMonth(today: string, key?: string | null): MonthRef | null {
+  if (!key) return previousMonth(today);
+  const ref = parseMonthKey(key);
+  if (!ref) return null;
+  const cur = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7));
+  return ref.year * 12 + ref.month < cur ? ref : null;
+}
+
 export const FILE_KEYS = ["perf", "spos", "ads", "gmv", "group"] as const;
 export type FileKey = (typeof FILE_KEYS)[number];
 export const FILE_LABEL: Record<FileKey, string> = {
@@ -41,7 +59,7 @@ export type UploadLite = {
   meta: { store_name?: string; bulan?: string; week?: string; year?: number | string; tanggal_mulai?: string; ads_level?: string } | null;
 };
 
-export type WeekStatus = { week: string; start: string | null; have: FileKey[]; missing: FileKey[]; complete: boolean };
+export type WeekStatus = { week: string; no: number; start: string | null; have: FileKey[]; missing: FileKey[]; complete: boolean };
 export type Completeness = { weeks: WeekStatus[]; done: number; needed: number; ready: boolean };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -75,7 +93,7 @@ export function weekCompleteness(rows: UploadLite[], target: { year: number; mon
     if (y !== target.year || m !== target.month) continue;
     const have = FILE_KEYS.filter((k) => g.have.has(k));
     const missing = FILE_KEYS.filter((k) => !g.have.has(k));
-    weeks.push({ week: g.week, start: g.start, have, missing, complete: missing.length === 0 });
+    weeks.push({ week: g.week, no: Number(/\d+/.exec(g.week)?.[0] || 0), start: g.start, have, missing, complete: missing.length === 0 });
   }
   weeks.sort((a, b) => (a.start || a.week).localeCompare(b.start || b.week));
   const done = weeks.filter((w) => w.complete).length;
