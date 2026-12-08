@@ -127,7 +127,7 @@ export default function ModalProduct({ clientId }: { clientId: string }) {
   return (
     <div className="panel">
       <h3>Modal Product</h3>
-      <div className="hint">Harga modal (cost) per produk/variasi — masukkan manual, tersimpan lintas upload. Produk dengan variasi hanya bisa diisi di baris variasinya (baris produk terkunci). Harga Jual Terakhir memakai bulan terbaru saja (Penjualan Siap Dikirim ÷ Produk Siap Dikirim), bukan rata-rata seluruh histori.</div>
+      <div className="hint">Harga modal (cost) per produk/variasi — masukkan manual, tersimpan lintas upload. Produk dengan variasi diisi di baris variasinya. Harga Jual Terakhir memakai bulan terbaru saja (Penjualan Siap Dikirim ÷ Produk Siap Dikirim), bukan rata-rata seluruh histori.</div>
       <div className="filterbar" style={{ marginTop: 10 }}>
         <Sel label="Owner" value={sel.owner} onChange={(v) => setSel({ owner: v, store: "" })} opts={owners} all="All Owners" />
         <Sel label="Store" value={sel.store} onChange={(v) => setSel((s) => ({ ...s, store: v }))} opts={storesForOwner} all="Pick a store…" />
@@ -178,9 +178,8 @@ export default function ModalProduct({ clientId }: { clientId: string }) {
                   <td style={{ color: locked ? "var(--muted)" : undefined, fontStyle: locked ? "italic" : undefined }}>{locked ? "Ada variasi — isi di baris variasi" : (r.nama_variasi || "—")}</td>
                   <td className="num">{r.last_price != null ? rpFull(r.last_price) : "—"}</td>
                   <td className="num">
-                    {locked ? (
-                      <div style={{ display: "flex", justifyContent: "flex-end", color: "var(--muted)", fontSize: 12 }}>🔒 Terkunci</div>
-                    ) : (
+                    {/* A product with variants takes no cost of its own: leave the cell empty (no "locked" notice). */}
+                    {locked ? null : (
                       <div style={{ display: "flex", justifyContent: "flex-end" }}>
                         <span style={{ ...fInputWrap, borderColor: isDirty ? "var(--gold)" : "rgba(201,162,39,.25)" }}>
                           <span style={{ color: "var(--muted)" }}>Rp</span>
