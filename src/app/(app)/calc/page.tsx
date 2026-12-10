@@ -489,6 +489,26 @@ function useFeeCascade(fees: Fee[], sel: { category: string; sub_category: strin
   }, [fees, sel.category, sel.sub_category, sel.jenis_product, sel.platform, sel.jenis_toko]);
 }
 
+// Platform-first cascade for the Add Product form: Platform -> Jenis Toko -> Category -> Sub Category -> Jenis Product.
+// Categories, sub categories and product types differ per platform, so each list only offers what the chosen
+// platform (and shop type) really has in market_fees — Shopee never shows TikTok or Tokopedia categories.
+function usePlatformFirstCascade(fees: Fee[], sel: { platform: string; jenis_toko: string; category: string; sub_category: string }) {
+  return useMemo(() => {
+    const uniq = (rows: Fee[], key: keyof Fee) => Array.from(new Set(rows.map((f) => (f[key] as string) || "").filter(Boolean))).sort();
+    const onPlatform = fees.filter((f) => f.platform === sel.platform);
+    const onToko = onPlatform.filter((f) => !sel.jenis_toko || f.jenis_toko === sel.jenis_toko);
+    const onCategory = onToko.filter((f) => !sel.category || f.category === sel.category);
+    const onSub = onCategory.filter((f) => !sel.sub_category || f.sub_category === sel.sub_category);
+    return {
+      platforms: uniq(fees, "platform"),
+      jenisTokos: uniq(onPlatform, "jenis_toko"),
+      categories: uniq(onToko, "category"),
+      subCategories: uniq(onCategory, "sub_category"),
+      jenisProducts: uniq(onSub, "jenis_product"),
+    };
+  }, [fees, sel.platform, sel.jenis_toko, sel.category, sel.sub_category]);
+}
+
 // Owner -> Store cascade sourced from store_links, same Core List every
 // other upload/add flow in this app uses.
 function useStoreCascade(links: StoreLink[], owner: string) {
@@ -648,7 +668,7 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
-  const cascade = useFeeCascade(fees, f);
+  const cascade = usePlatformFirstCascade(fees, f);
   const storeCascade = useStoreCascade(links, isOwnerLogin ? scopeOwner : f.owner);
 
   // Escape closes, the page behind stops scrolling, the name field is focused.
@@ -708,30 +728,35 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
             </ModalField>
           </Section>
 
-          <Section title="Fee category" hint="Pick down the list — each choice narrows the next, so it always matches a real fee row.">
-            <ModalField id="ap-cat" label="Category">
-              <select id="ap-cat" style={inputStyle} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value, sub_category: "", jenis_product: "" })}>
-                <option value="">—</option>{cascade.categories.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            </ModalField>
-            <ModalField id="ap-sub" label="Sub Category">
-              <select id="ap-sub" style={inputStyle} value={f.sub_category} onChange={(e) => setF({ ...f, sub_category: e.target.value, jenis_product: "" })}>
-                <option value="">—</option>{cascade.subCategories.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            </ModalField>
-            <ModalField id="ap-jp" label="Jenis Product">
-              <select id="ap-jp" style={inputStyle} value={f.jenis_product} onChange={(e) => setF({ ...f, jenis_product: e.target.value })}>
-                <option value="">—</option>{cascade.jenisProducts.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            </ModalField>
+          <Section title="Platform & fee category" hint="Pick the platform first — categories and fees are different on each platform, so the lists below only show that platform's choices.">
             <ModalField id="ap-plat" label="Platform">
-              <select id="ap-plat" style={inputStyle} value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value, jenis_toko: "" })}>
-                <option value="">—</option>{cascade.platforms.map((o) => <option key={o} value={o}>{o}</option>)}
+              <select id="ap-plat" style={inputStyle} value={f.platform}
+                onChange={(e) => setF({ ...f, platform: e.target.value, jenis_toko: "", category: "", sub_category: "", jenis_product: "" })}>
+                <option value="">Pick a platform…</option>{cascade.platforms.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </ModalField>
             <ModalField id="ap-jt" label="Jenis Toko">
-              <select id="ap-jt" style={inputStyle} value={f.jenis_toko} onChange={(e) => setF({ ...f, jenis_toko: e.target.value })}>
-                <option value="">—</option>{cascade.jenisTokos.map((o) => <option key={o} value={o}>{o}</option>)}
+              <select id="ap-jt" style={inputStyle} value={f.jenis_toko} disabled={!f.platform}
+                onChange={(e) => setF({ ...f, jenis_toko: e.target.value, category: "", sub_category: "", jenis_product: "" })}>
+                <option value="">{f.platform ? "—" : "Pick a platform first"}</option>{cascade.jenisTokos.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+            <ModalField id="ap-cat" label="Category">
+              <select id="ap-cat" style={inputStyle} value={f.category} disabled={!f.platform}
+                onChange={(e) => setF({ ...f, category: e.target.value, sub_category: "", jenis_product: "" })}>
+                <option value="">{f.platform ? "—" : "Pick a platform first"}</option>{cascade.categories.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+            <ModalField id="ap-sub" label="Sub Category">
+              <select id="ap-sub" style={inputStyle} value={f.sub_category} disabled={!f.category}
+                onChange={(e) => setF({ ...f, sub_category: e.target.value, jenis_product: "" })}>
+                <option value="">{f.category ? "—" : "Pick a category first"}</option>{cascade.subCategories.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </ModalField>
+            <ModalField id="ap-jp" label="Jenis Product">
+              <select id="ap-jp" style={inputStyle} value={f.jenis_product} disabled={!f.category}
+                onChange={(e) => setF({ ...f, jenis_product: e.target.value })}>
+                <option value="">{f.category ? "—" : "Pick a category first"}</option>{cascade.jenisProducts.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </ModalField>
           </Section>
@@ -762,7 +787,7 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
               </div>
             ) : (
               <div style={{ fontSize: 12.5, color: "#fbbf24" }}>
-                No fee row matches this selection yet, so fees are not counted. Choose Category → Platform → Jenis Toko to see Total Biaya and Profit live.
+                No fee row matches this selection yet, so fees are not counted. Choose Platform → Jenis Toko → Category to see Total Biaya and Profit live.
               </div>
             )}
           </div>
