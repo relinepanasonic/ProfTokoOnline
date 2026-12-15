@@ -32,6 +32,15 @@ describe("buildTemplate", () => {
     const ws = wb.getWorksheet("Products")!;
     expect(ws.getRow(1).values).toEqual([undefined, "Item Product", "Platform", "Jenis Toko", "Category", "Sub Category", "Jenis Product", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)", "Fee check"]);
     // the example row is a REAL fee row
+    expect(ws.getCell("A2").value).toBe("[Sample] Kipas Angin");
+    expect(ws.getCell("A2").protection?.locked).not.toBe(false);
+    expect(ws.getCell("A2").font?.color?.argb).toBe("FF9CA3AF");
+    expect(ws.getCell("A3").protection?.locked).toBe(false);
+    expect(ws.getCell("K3").protection?.locked).not.toBe(false);
+    expect((ws as unknown as { sheetProtection?: unknown }).sheetProtection).toBeTruthy();
+    // empty rows start on Shopee + its shop type so Category opens at once
+    expect(ws.getCell("B3").value).toBe("Shopee");
+    expect(ws.getCell("C3").value).toBe("Regular | Star | Star+");
     expect(ws.getCell("B2").value).toBe("Shopee");
     expect(ws.getCell("C2").value).toBe("Regular | Star | Star+");
 
@@ -42,7 +51,8 @@ describe("buildTemplate", () => {
     expect(dv("D5")!.formulae[0]).toContain('$B5&"|"&$C5');
     expect(dv("F5")!.formulae[0]).toContain('$B5&"|"&$C5&"|"&$D5&"|"&$E5');
     expect(dv("G5")).toMatchObject({ type: "decimal" });
-    expect(dv("B1001")).toBeTruthy();
+    expect(dv("B5001")).toBeTruthy();
+    expect(dv("D3")!.formulae[0]).toContain("$B3");
 
     // the check column compares the 5 fields to the hidden Fees sheet
     const k = ws.getCell("K3").value as { formula: string };

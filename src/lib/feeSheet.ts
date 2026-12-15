@@ -6,7 +6,8 @@ import ExcelJS from "exceljs";
 
 export type FeeKeyRow = { platform: string; jenis_toko: string; category: string; sub_category: string; jenis_product: string };
 
-export const TEMPLATE_ROWS = 1000; // rows 2..1001 carry the dropdowns and the check
+export const TEMPLATE_ROWS = 5000; // rows 2..5001 carry the dropdowns and the check
+export const SAMPLE_PREFIX = "[Sample]"; // row 2 is an example: locked, grey, and ignored by the upload
 const SEP = "|";
 const s = (v: unknown) => String(v ?? "").trim();
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -72,13 +73,21 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
   ws.getColumn(6).alignment = { wrapText: false };
 
   const ex = fees.find((f) => f.platform === "Shopee") || fees[0];
-  if (ex) ws.addRow(["Contoh produk (hapus / replace this row)", ex.platform, ex.jenis_toko, ex.category, ex.sub_category, ex.jenis_product, 85000, 129000, 1.2, 9000]);
+  if (ex) ws.addRow([`${SAMPLE_PREFIX} Kipas Angin`, ex.platform, ex.jenis_toko, ex.category, ex.sub_category, ex.jenis_product, 85000, 129000, 1.2, 9000]);
+
+  // Defaults on every empty row: the most common platform + shop type, so Category / Sub Category / Jenis Product
+  // can be opened at once (they narrow from Platform and Jenis Toko). Change them per product if needed.
+  // A row with no Item Product is never read by the upload.
+  const defPlatform = platforms.includes("Shopee") ? "Shopee" : platforms[0];
+  const defToko = fees.find((f) => f.platform === defPlatform)?.jenis_toko || "";
+  const askFirst = { showInputMessage: true, promptTitle: "Pick in order", prompt: "Platform → Jenis Toko → Category → Sub Category → Jenis Product. Change Platform / Jenis Toko first if this product is not on the default." };
 
   const stop = { showErrorMessage: true, errorStyle: "stop" as const, errorTitle: "Pick from the list", error: "Choose a value from the dropdown list. Typed values are not accepted, so the system can always read them." };
   for (let r = 2; r <= TEMPLATE_ROWS + 1; r++) {
+    if (r >= 3) { ws.getCell(`B${r}`).value = defPlatform; ws.getCell(`C${r}`).value = defToko; }
     ws.getCell(`B${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$A$2:$A$${platforms.length + 1}`], ...stop };
     ws.getCell(`C${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("C", "D", l0.keys.length, `$B${r}`)], ...stop };
-    ws.getCell(`D${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("F", "G", l1.keys.length, `$B${r}&"${SEP}"&$C${r}`)], ...stop };
+    ws.getCell(`D${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("F", "G", l1.keys.length, `$B${r}&"${SEP}"&$C${r}`)], ...askFirst, ...stop };
     ws.getCell(`E${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("I", "J", l2.keys.length, `$B${r}&"${SEP}"&$C${r}&"${SEP}"&$D${r}`)], ...stop };
     ws.getCell(`F${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("L", "M", l3.keys.length, `$B${r}&"${SEP}"&$C${r}&"${SEP}"&$D${r}&"${SEP}"&$E${r}`)], ...stop };
     for (const col of ["G", "H", "I", "J"]) {
@@ -86,6 +95,7 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
     }
     ws.getCell(`G${r}`).numFmt = "#,##0"; ws.getCell(`H${r}`).numFmt = "#,##0";
     const f = (c: string) => `Fees!$${c}$2:$${c}$${feeLast}`;
+    for (const col of "ABCDEFGHIJ") ws.getCell(`${col}${r}`).protection = { locked: r === 2 }; // row 2 (the sample) is locked
     ws.getCell(`K${r}`).value = {
       formula: `IF($A${r}="","",IF(SUMPRODUCT((${f("A")}=$B${r})*(${f("B")}=$C${r})*(${f("C")}=$D${r})*(${f("D")}=$E${r})*(${f("E")}=$F${r}))>0,"✓ OK","✗ not in the fee list"))`,
     };
@@ -98,14 +108,20 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
     ],
   });
 
+  // Sample row: grey and locked, so nobody types over it (the upload skips it anyway).
+  ws.getRow(2).eachCell((c) => { c.font = { italic: true, color: { argb: "FF9CA3AF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F4F6" } }; });
+  // Protect the sheet WITHOUT a password: the header, the sample row and the Fee check column cannot be edited by
+  // accident; every product cell (rows 3+) stays free. (Review → Unprotect Sheet removes it.)
+  await ws.protect("", { selectLockedCells: true, selectUnlockedCells: true, formatCells: true, formatColumns: true, formatRows: true, sort: true, autoFilter: true });
+
   // ---- How to fill
   how.getColumn(1).width = 110;
   [
     "How to fill the Massive Calculator sheet",
     "",
-    "1. Go to the 'Products' sheet. One product per row. The yellow columns are dropdowns: click the cell and use the arrow.",
-    "2. Pick in this order: Platform → Jenis Toko → Category → Sub Category → Jenis Product. Each dropdown only shows what exists for your earlier choices.",
-    "3. Type Item Product, Modal Produk, Harga Jual, Berat (Kg) and Volume (cm3) as plain numbers (no 'Rp', no dots).",
+    "1. Go to the 'Products' sheet. Row 2 is only a sample (grey, locked, ignored by the upload). Start on row 3, one product per row. The yellow columns are dropdowns: click the cell and use the arrow.",
+    "2. Pick in this order: Platform → Jenis Toko → Category → Sub Category → Jenis Product. Each dropdown only shows what exists for your earlier choices. Platform and Jenis Toko are pre-filled with the most common choice (Shopee, Regular): change them when a product is on another platform.",
+    "3. Type Item Product, Modal Produk, Harga Jual, Berat (Kg) and Volume (cm3) as plain numbers (no 'Rp', no dots). You can fill up to 5,000 products per file.",
     "4. The 'Fee check' column must say ✓ OK. If it says ✗, one of the dropdowns was changed or left empty: pick it again.",
     "5. Do not rename, move or delete the header row. Do not add Owner or Store columns: you choose the client in the upload dialog.",
     "6. Save as .xlsx (or .csv) and use 'Upload Bulk' on the Price Calculator page.",

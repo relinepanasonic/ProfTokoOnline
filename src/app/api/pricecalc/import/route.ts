@@ -92,7 +92,8 @@ export async function POST(req: NextRequest) {
   const colIdx = (name: string) => header.findIndex((h) => h === name || h.startsWith(name));
 
   const mapped = matrix.slice(headerIdx + 1)
-    .filter((r) => String(r[colIdx("Item Product")] ?? "").trim())
+    // The template's row 2 is a "[Sample] …" example: never imported. Rows without a product name are skipped too.
+    .filter((r) => { const n = String(r[colIdx("Item Product")] ?? "").trim(); return n && !/^\[sample\]/i.test(n); })
     .map((r) => {
       const row: Record<string, unknown> = { client_id: clientId };
       for (const h of HEADER_MAP) {
