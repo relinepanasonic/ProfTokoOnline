@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { FEE_SOURCE_CLIENT_ID } from "@/lib/feeSource";
+import { makeFeeMatcher } from "@/lib/feeMatch";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -69,6 +71,16 @@ export async function POST(req: NextRequest) {
     .eq("client_id", clientId).eq("owner", owner).eq("store_name", store).limit(1);
   if (!link || link.length === 0) return NextResponse.json({ error: "That store does not belong to that owner." }, { status: 400 });
 
+  // The fee table, to spell each fee column exactly as the calculator reads it and to flag rows with no fee match.
+  const feeRows: Record<string, string>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data } = await admin.from("market_fees").select("platform,jenis_toko,category,sub_category,jenis_product")
+      .eq("client_id", FEE_SOURCE_CLIENT_ID).order("id").range(from, from + 999);
+    feeRows.push(...((data as Record<string, string>[]) || []));
+    if (!data || data.length < 1000) break;
+  }
+  const matcher = makeFeeMatcher(feeRows);
+
   const buf = Buffer.from(await file.arrayBuffer());
   const wb = XLSX.read(buf, { type: "buffer" });
   const ws = wb.Sheets[wb.SheetNames[0]];
@@ -91,6 +103,7 @@ export async function POST(req: NextRequest) {
       // Owner + Store of every row = the dialog's choice (an Owner login is hard-locked to its own scope above).
       row.owner = owner;
       row.store_name = store;
+      matcher.fix(row);
       return row;
     });
 
@@ -105,5 +118,6 @@ export async function POST(req: NextRequest) {
     imported += slice.length;
   }
 
-  return NextResponse.json({ ok: true, imported });
+  const noFee = mapped.filter((r) => !matcher.has(r)).length;
+  return NextResponse.json({ ok: true, imported, no_fee: noFee });
 }

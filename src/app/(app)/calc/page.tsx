@@ -201,7 +201,8 @@ export default function Page() {
       });
       const j = await res.json();
       if (!res.ok) { setUploadMsg(`✗ ${j.error}`); return false; }
-      setUploadMsg(`✓ Imported ${j.imported.toLocaleString("id-ID")} rows for ${store}`);
+      setUploadMsg(`✓ Imported ${j.imported.toLocaleString("id-ID")} rows for ${store}` +
+        (j.no_fee > 0 ? ` — ⚠ ${j.no_fee} row${j.no_fee === 1 ? "" : "s"} do not match a fee row (see "No fee matched"). Fix them in the table.` : ""));
       reload(clientId);
       return true;
     } catch {
@@ -212,8 +213,15 @@ export default function Page() {
     }
   }
 
+  // The Excel template with dropdowns built from the fee table (served by /api/pricecalc/template).
   function downloadTemplate() {
-    const example = ["Kipas angin meja 16 inch", "Peralatan Rumah Tangga", "", "", "Shopee", "Regular", "85000", "129000", "1.2", "9000"];
+    const a = document.createElement("a");
+    a.href = "/api/pricecalc/template"; a.download = "massive-calculator-template.xlsx"; a.click();
+  }
+
+  // Plain CSV (no dropdowns) for people who prefer it.
+  function downloadCsvTemplate() {
+    const example = ["Kipas angin meja 16 inch", "Peralatan Rumah Tangga", "", "", "Shopee", "Regular | Star | Star+", "85000", "129000", "1.2", "9000"];
     const csv = [TEMPLATE_HEADERS, example].map((r) => r.map((c) => `"${c}"`).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -436,7 +444,7 @@ export default function Page() {
 
       {showBulk && typeof document !== "undefined" && createPortal(
         <BulkUploadModal links={links} isOwnerLogin={isOwnerLogin} scopeOwner={scopeOwner} busy={uploading}
-          onTemplate={downloadTemplate} onUpload={uploadCsv} onClose={() => setShowBulk(false)} />,
+          onTemplate={downloadTemplate} onCsvTemplate={downloadCsvTemplate} onUpload={uploadCsv} onClose={() => setShowBulk(false)} />,
         document.body,
       )}
 
@@ -473,7 +481,7 @@ function EmptyState({ canEdit, onAdd, onTemplate }: { canEdit: boolean; onAdd: (
       {canEdit && (
         <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
           <button className="btn-gold calc-btn" onClick={onAdd}>+ Add your first product</button>
-          <button className="btn-ghost calc-btn" onClick={onTemplate}>⬇ Download bulk template (.csv)</button>
+          <button className="btn-ghost calc-btn" onClick={onTemplate}>⬇ Download bulk template (Excel)</button>
         </div>
       )}
     </div>
@@ -815,9 +823,9 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
 
 // "Upload Bulk": the client (Owner + Store) is chosen here once and applies to every row of the file,
 // so the sheet itself has no Owner / Store columns.
-function BulkUploadModal({ links, isOwnerLogin, scopeOwner, busy, onTemplate, onUpload, onClose }: {
+function BulkUploadModal({ links, isOwnerLogin, scopeOwner, busy, onTemplate, onCsvTemplate, onUpload, onClose }: {
   links: StoreLink[]; isOwnerLogin: boolean; scopeOwner: string; busy: boolean;
-  onTemplate: () => void; onUpload: (file: File, owner: string, store: string) => Promise<boolean | void>; onClose: () => void;
+  onTemplate: () => void; onCsvTemplate: () => void; onUpload: (file: File, owner: string, store: string) => Promise<boolean | void>; onClose: () => void;
 }) {
   const [owner, setOwner] = useState(isOwnerLogin ? scopeOwner : "");
   const [store, setStore] = useState("");
@@ -870,8 +878,14 @@ function BulkUploadModal({ links, isOwnerLogin, scopeOwner, busy, onTemplate, on
           </Section>
           <button type="button" onClick={onTemplate}
             style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>
-            ⬇ Download the template (.csv)
+            ⬇ Download the Excel template (with dropdowns)
           </button>
+          <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 6 }}>
+            Category, Sub Category and Jenis Product are dropdowns taken from the fee table, so the system can always read them.
+            Works in Excel; in Google Sheets use File → Import.{" "}
+            <button type="button" onClick={onCsvTemplate}
+              style={{ background: "none", border: "none", padding: 0, color: "var(--muted)", textDecoration: "underline", cursor: "pointer", fontSize: 11.5 }}>Plain CSV instead</button>
+          </div>
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
           <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
