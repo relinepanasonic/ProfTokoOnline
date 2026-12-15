@@ -8,10 +8,9 @@ export const maxDuration = 60;
 
 // Header names for the "Massive Calculator" bulk-upload sheet — matched by
 // name (not fixed position), same convention as /api/marketfee/import.
+// Owner and Store are NOT columns: the admin picks them once in the upload dialog and they apply to every row.
 const HEADER_MAP: { header: string; field: string; kind: "text" | "num" }[] = [
   { header: "Item Product",   field: "item_name",       kind: "text" },
-  { header: "Owner",          field: "owner",           kind: "text" },
-  { header: "Store",          field: "store_name",      kind: "text" },
   { header: "Category",       field: "category",        kind: "text" },
   { header: "Sub Category",   field: "sub_category",     kind: "text" },
   { header: "Jenis Product",  field: "jenis_product",    kind: "text" },
@@ -62,6 +61,14 @@ export async function POST(req: NextRequest) {
   const clientId = profile.client_id || (cs as { id: string }[] | null)?.[0]?.id;
   if (!clientId) return NextResponse.json({ error: "NO_CLIENT" }, { status: 400 });
 
+  // The client (Owner + Store) comes from the dialog, not from the file. An Owner login is locked to its own scope.
+  const owner = isOwnerLogin ? String(profile.scope_owner || "") : String(form.get("owner") ?? "").trim();
+  const store = String(form.get("store_name") ?? "").trim();
+  if (!owner || !store) return NextResponse.json({ error: "Pick the Owner and Store first." }, { status: 400 });
+  const { data: link } = await admin.from("store_links").select("store_name")
+    .eq("client_id", clientId).eq("owner", owner).eq("store_name", store).limit(1);
+  if (!link || link.length === 0) return NextResponse.json({ error: "That store does not belong to that owner." }, { status: 400 });
+
   const buf = Buffer.from(await file.arrayBuffer());
   const wb = XLSX.read(buf, { type: "buffer" });
   const ws = wb.Sheets[wb.SheetNames[0]];
@@ -81,12 +88,9 @@ export async function POST(req: NextRequest) {
         const raw = idx === -1 ? "" : r[idx];
         row[h.field] = h.kind === "text" ? String(raw ?? "").trim() : parseNum(raw);
       }
-      // Owner logins are hard-locked to their own scope regardless of what
-      // the uploaded file contains — same rule as every other importer in
-      // this codebase and as addItem()'s client-side lock on this page.
-      if (isOwnerLogin) row.owner = profile.scope_owner;
-      if (!row.owner) row.owner = null;
-      if (!row.store_name) row.store_name = null;
+      // Owner + Store of every row = the dialog's choice (an Owner login is hard-locked to its own scope above).
+      row.owner = owner;
+      row.store_name = store;
       return row;
     });
 

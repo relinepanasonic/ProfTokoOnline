@@ -35,7 +35,7 @@ const KHUSUS_WEIGHT_KG = 5;
 const KHUSUS_VOLUME_CM3 = 20000;
 
 // Header names the bulk upload (/api/pricecalc/import) matches by name.
-const TEMPLATE_HEADERS = ["Item Product", "Owner", "Store", "Category", "Sub Category", "Jenis Product", "Platform", "Jenis Toko", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)"];
+const TEMPLATE_HEADERS = ["Item Product", "Category", "Sub Category", "Jenis Product", "Platform", "Jenis Toko", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)"];
 
 function feeKey(x: { category: string | null; sub_category: string | null; jenis_product: string | null; platform: string | null; jenis_toko: string | null }): string {
   return [x.category || "", x.sub_category || "", x.jenis_product || "", x.platform || "", x.jenis_toko || ""].join("::");
@@ -103,6 +103,7 @@ export default function Page() {
   const [storeFilter, setStoreFilter] = useState("");
   const [view, setView] = useState<View>("all");
   const [showAdd, setShowAdd] = useState(false);
+  const [showBulk, setShowBulk] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState("");
   const [toast, setToast] = useState<Toast>(null);
@@ -184,31 +185,35 @@ export default function Page() {
     reload(clientId);
   }
 
-  async function uploadCsv(file: File) {
+  async function uploadCsv(file: File, owner: string, store: string) {
     setUploading(true);
     setUploadMsg("");
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("owner", owner);
+      fd.append("store_name", store);
       const res = await fetch("/api/pricecalc/import", {
         method: "POST",
         headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
         body: fd,
       });
       const j = await res.json();
-      if (!res.ok) { setUploadMsg(`✗ ${j.error}`); return; }
-      setUploadMsg(`✓ Imported ${j.imported.toLocaleString("id-ID")} rows`);
+      if (!res.ok) { setUploadMsg(`✗ ${j.error}`); return false; }
+      setUploadMsg(`✓ Imported ${j.imported.toLocaleString("id-ID")} rows for ${store}`);
       reload(clientId);
+      return true;
     } catch {
       setUploadMsg("✗ Upload failed — check the connection and try again");
+      return false;
     } finally {
       setUploading(false);
     }
   }
 
   function downloadTemplate() {
-    const example = ["Kipas angin meja 16 inch", "", "", "Peralatan Rumah Tangga", "", "", "Shopee", "Regular", "85000", "129000", "1.2", "9000"];
+    const example = ["Kipas angin meja 16 inch", "Peralatan Rumah Tangga", "", "", "Shopee", "Regular", "85000", "129000", "1.2", "9000"];
     const csv = [TEMPLATE_HEADERS, example].map((r) => r.map((c) => `"${c}"`).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -303,12 +308,10 @@ export default function Page() {
           </div>
           {canEdit && (
             <div className="calc-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <label className="btn-ghost" title="CSV or Excel. Columns are matched by header name."
-                style={{ cursor: uploading ? "not-allowed" : "pointer", opacity: uploading ? .6 : 1 }}>
+              <button className="btn-ghost" disabled={uploading} onClick={() => setShowBulk(true)}
+                title="Choose the client (Owner + Store) first, then a CSV or Excel file.">
                 {uploading ? "Importing…" : "⬆ Upload Bulk"}
-                <input type="file" accept=".csv,.xlsx,.xls" style={{ display: "none" }} disabled={uploading}
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadCsv(f); e.target.value = ""; }} />
-              </label>
+              </button>
               <button className="btn-gold calc-btn" onClick={() => setShowAdd(true)}>+ Add Product</button>
             </div>
           )}
@@ -430,6 +433,12 @@ export default function Page() {
           </>
         )}
       </div>
+
+      {showBulk && typeof document !== "undefined" && createPortal(
+        <BulkUploadModal links={links} isOwnerLogin={isOwnerLogin} scopeOwner={scopeOwner} busy={uploading}
+          onTemplate={downloadTemplate} onUpload={uploadCsv} onClose={() => setShowBulk(false)} />,
+        document.body,
+      )}
 
       {showAdd && typeof document !== "undefined" && createPortal(
         <AddProductModal fees={fees} feeMap={feeMap} links={links} isOwnerLogin={isOwnerLogin} scopeOwner={scopeOwner}
@@ -798,6 +807,75 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
           {!err && !f.item_name.trim() && <span style={{ marginRight: "auto", fontSize: 12, color: "var(--muted)" }}>Enter the product name to continue.</span>}
           <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
           <button className="btn-gold" disabled={!canAdd} onClick={submit}>{busy ? "Adding…" : "Add Product"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// "Upload Bulk": the client (Owner + Store) is chosen here once and applies to every row of the file,
+// so the sheet itself has no Owner / Store columns.
+function BulkUploadModal({ links, isOwnerLogin, scopeOwner, busy, onTemplate, onUpload, onClose }: {
+  links: StoreLink[]; isOwnerLogin: boolean; scopeOwner: string; busy: boolean;
+  onTemplate: () => void; onUpload: (file: File, owner: string, store: string) => Promise<boolean | void>; onClose: () => void;
+}) {
+  const [owner, setOwner] = useState(isOwnerLogin ? scopeOwner : "");
+  const [store, setStore] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const cascade = useStoreCascade(links, owner);
+  const ownerOk = isOwnerLogin ? !!scopeOwner : !!owner;
+  const can = ownerOk && !!store && !!file && !busy;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose, busy]);
+
+  async function go() {
+    if (!can || !file) return;
+    const ok = await onUpload(file, isOwnerLogin ? scopeOwner : owner, store);
+    if (ok) onClose();
+  }
+
+  return (
+    <div style={overlay} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="bulk-title" style={{ ...dialog, width: "min(96vw,560px)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 22px 8px" }}>
+          <h3 id="bulk-title" style={{ margin: 0 }}>Upload Bulk</h3>
+          <button onClick={onClose} aria-label="Close" disabled={busy}
+            style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 22, lineHeight: 1, cursor: "pointer", padding: 4 }}>×</button>
+        </div>
+        <div style={{ padding: "0 22px 18px", overflowY: "auto" }}>
+          <Section title="1. Which client?" hint="Every product in the file is added to this store.">
+            {isOwnerLogin ? (
+              <ModalField id="bk-owner" label="Owner"><div style={{ ...inputStyle, display: "flex", alignItems: "center" }}>{scopeOwner || "—"}</div></ModalField>
+            ) : (
+              <ModalField id="bk-owner" label="Owner">
+                <select id="bk-owner" style={inputStyle} value={owner} onChange={(e) => { setOwner(e.target.value); setStore(""); }}>
+                  <option value="">Pick an owner…</option>{cascade.owners.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </ModalField>
+            )}
+            <ModalField id="bk-store" label="Store">
+              <select id="bk-store" style={inputStyle} value={store} disabled={!ownerOk} onChange={(e) => setStore(e.target.value)}>
+                <option value="">{ownerOk ? "Pick a store…" : "Pick an owner first"}</option>{cascade.stores.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </ModalField>
+          </Section>
+          <Section title="2. The file" hint="CSV or Excel. Columns are matched by header name; there is no Owner or Store column.">
+            <ModalField id="bk-file" label="File" full>
+              <input id="bk-file" type="file" accept=".csv,.xlsx,.xls" style={inputStyle} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            </ModalField>
+          </Section>
+          <button type="button" onClick={onTemplate}
+            style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>
+            ⬇ Download the template (.csv)
+          </button>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
+          <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn-gold" disabled={!can} onClick={go}>{busy ? "Importing…" : "Upload"}</button>
         </div>
       </div>
     </div>
