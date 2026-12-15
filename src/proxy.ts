@@ -48,6 +48,7 @@ export async function proxy(request: NextRequest) {
   // /api/reports/weekly is the same kind of feed (Make.com -> WhatsApp), keyed by REPORT_API_KEY.
   const isPublic = isAuthPage || path.startsWith("/join/") || path === "/api/join"
     || path === "/api/register"
+    || path === "/reset-password" // e-mail link from "Forgot password": opens signed-out, then a recovery session starts
     || path.startsWith("/api/erp/")
     || path === "/api/reports/weekly"
     || path === "/manifest.webmanifest" || path === "/sw.js";

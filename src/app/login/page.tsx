@@ -9,12 +9,13 @@ export default function LoginPage() {
   const router = useRouter();
   // First-visit entry screen: pick Create Account vs Already Have Account
   // before the sign-in form appears.
-  const [mode, setMode] = useState<"choice" | "signin">("choice");
+  const [mode, setMode] = useState<"choice" | "signin" | "forgot">("choice");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword]     = useState("");
   const [showPass, setShowPass]     = useState(false);
   const [error, setError]           = useState<string | null>(null);
   const [loading, setLoading]       = useState(false);
+  const [sent, setSent]             = useState(false);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,6 +43,26 @@ export default function LoginPage() {
     if (signInErr) { setError(signInErr.message); return; }
     router.replace("/");
     router.refresh();
+  }
+
+  // "Forgot password": e-mail a reset link. The answer is always the same, so nobody can use this form to
+  // find out which usernames or e-mails exist.
+  async function onForgot(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    const supabase = createClient();
+    let email = identifier.trim();
+    if (!email.includes("@")) {
+      const { data } = await supabase.rpc("get_email_by_username", { p_username: email });
+      email = typeof data === "string" ? data : "";
+    }
+    if (email) {
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
+      if (resetErr && /rate|seconds|too many/i.test(resetErr.message)) { setError("Too many requests. Wait a minute and try again."); setLoading(false); return; }
+    }
+    setLoading(false);
+    setSent(true);
   }
 
   const fieldStyle: React.CSSProperties = {
@@ -173,11 +194,50 @@ export default function LoginPage() {
 
             <button
               type="button"
+              onClick={() => { setMode("forgot"); setError(null); setSent(false); }}
+              className="w-full text-center text-xs"
+              style={{ background: "none", border: "none", color: "#e8c84a", cursor: "pointer", padding: "2px 0" }}
+            >
+              Forgot password?
+            </button>
+
+            <button
+              type="button"
               onClick={() => setMode("choice")}
               className="w-full text-center text-xs"
               style={{ background: "none", border: "none", color: "#7b8db0", cursor: "pointer", padding: "2px 0" }}
             >
               ← Back
+            </button>
+          </form>
+        )}
+
+        {mode === "forgot" && (
+          <form onSubmit={onForgot} className="space-y-3.5">
+            {sent ? (
+              <p className="rounded-lg px-3.5 py-3 text-xs" style={{ background: "rgba(201,162,39,0.08)", border: "1px solid rgba(201,162,39,0.25)", color: "#e8c84a" }}>
+                If that account exists, we sent a link to its e-mail to choose a new password. Open it in this same browser. Check the spam folder too.
+              </p>
+            ) : (
+              <>
+                <p className="text-xs" style={{ color: "#7b8db0" }}>Type your username or e-mail. We will e-mail you a link to choose a new password.</p>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-medium uppercase tracking-widest" style={{ color: "#7b8db0" }}>Username or Email</label>
+                  <input type="text" required autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="username or email" className="w-full rounded-lg px-3.5 py-2 text-sm outline-none" style={fieldStyle} />
+                </div>
+                {error && (
+                  <div className="rounded-lg px-3.5 py-2 text-xs" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", color: "#fca5a5" }}>{error}</div>
+                )}
+                <button type="submit" disabled={loading} className="w-full rounded-lg py-2.5 text-sm font-semibold tracking-wide"
+                  style={{ background: loading ? "rgba(201,162,39,0.5)" : "linear-gradient(135deg, #c9a227, #e8c84a)", color: "#0a1628" }}>
+                  {loading ? "Sending…" : "Send reset link"}
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => { setMode("signin"); setError(null); }} className="w-full text-center text-xs"
+              style={{ background: "none", border: "none", color: "#7b8db0", cursor: "pointer", padding: "2px 0" }}>
+              ← Back to sign in
             </button>
           </form>
         )}
