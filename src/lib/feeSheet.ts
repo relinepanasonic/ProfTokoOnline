@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { splitTypes } from "@/lib/feeSuggest";
 
 // The "Massive Calculator" template: an Excel file whose Platform / Jenis Toko / Category / Sub Category /
 // Jenis Product cells are DROPDOWNS filled from the real fee table (market_fees), each one narrowing the next,
@@ -40,11 +41,29 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
   const how = wb.addWorksheet("How to fill");
   const lists = wb.addWorksheet("Lists", { state: "hidden" });
   const feeWs = wb.addWorksheet("Fees", { state: "hidden" });
+  const searchWs = wb.addWorksheet("Search", { state: "hidden" });
 
   // ---- hidden: the fee table, and the cascading lists built from it (sorted, so each key's values sit together)
   feeWs.addRow(["Platform", "Jenis Toko", "Category", "Sub Category", "Jenis Product"]);
   for (const f of fees) feeWs.addRow([f.platform, f.jenis_toko, f.category, f.sub_category, f.jenis_product]);
   const feeLast = fees.length + 1;
+
+  // Search: one row per PRODUCT TYPE inside each Jenis Product cell, longest first (the most specific type wins).
+  // Column A is padded with spaces so a type only matches as whole words of the product name.
+  const typeRows: { item: string; f: FeeKeyRow }[] = [];
+  const seenType = new Set<string>();
+  for (const f of fees) for (const item of splitTypes(f.jenis_product)) {
+    const k = [item.toLowerCase(), f.platform, f.jenis_toko, f.category, f.sub_category, f.jenis_product].join("\u0001");
+    if (!seenType.has(k)) { seenType.add(k); typeRows.push({ item, f }); }
+  }
+  typeRows.sort((a, b) => b.item.length - a.item.length);
+  searchWs.addRow(["Type", "Platform", "Jenis Toko", "Category", "Sub Category", "Jenis Product"]);
+  for (const t of typeRows) {
+    // SEARCH treats ? * ~ as wildcards: escape them.
+    const esc = t.item.replace(/[~?*]/g, (c) => "~" + c);
+    searchWs.addRow([` ${esc} `, t.f.platform, t.f.jenis_toko, t.f.category, t.f.sub_category, t.f.jenis_product]);
+  }
+  const sN = typeRows.length + 1;
 
   const platforms = [...new Set(fees.map((f) => f.platform))];
   const l0 = level(fees, (f) => f.platform, (f) => f.jenis_toko);
@@ -63,13 +82,13 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
     `OFFSET(Lists!$${valCol}$1,MATCH(${keyExpr},Lists!$${keyCol}$1:$${keyCol}$${n + 1},0)-1,0,COUNTIF(Lists!$${keyCol}$1:$${keyCol}$${n + 1},${keyExpr}),1)`;
 
   // ---- Products sheet
-  const heads = ["Item Product", "Platform", "Jenis Toko", "Category", "Sub Category", "Jenis Product", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)", "Fee check"];
+  const heads = ["Item Product", "Platform", "Jenis Toko", "Category", "Sub Category", "Jenis Product", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)", "Fee check", "Match row"];
   ws.addRow(heads);
   const head = ws.getRow(1);
   head.font = { bold: true, color: { argb: "FF0A1628" } };
   head.eachCell((c, i) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i >= 2 && i <= 6 ? "FFE8C84A" : "FFD9E2F3" } }; c.alignment = { vertical: "middle", wrapText: true }; });
   head.height = 30;
-  [34, 16, 24, 26, 30, 34, 14, 14, 11, 13, 22].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [34, 16, 24, 26, 30, 34, 14, 14, 11, 13, 22, 10].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.getColumn(6).alignment = { wrapText: false };
 
   const ex = fees.find((f) => f.platform === "Shopee") || fees[0];
@@ -95,6 +114,17 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
     }
     ws.getCell(`G${r}`).numFmt = "#,##0"; ws.getCell(`H${r}`).numFmt = "#,##0";
     const f = (c: string) => `Fees!$${c}$2:$${c}$${feeLast}`;
+    if (r >= 3 && typeRows.length) {
+      // The product name finds the Jenis Product: Category / Sub Category / Jenis Product fill themselves from the first
+      // product type (longest first) found as whole words in the name, for this Platform and Jenis Toko. Pick from a
+      // dropdown to override: the cells after it then clear until you pick them too.
+      const name = `" "&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE($A${r},",", " "),".", " "),"(", " "),")", " "),"/", " "),"-", " ")&" "`;
+      ws.getCell(`L${r}`).value = { formula: `IF(OR($A${r}="",$B${r}="",$C${r}=""),"",IFERROR(MATCH(1,INDEX(ISNUMBER(SEARCH(Search!$A$2:$A$${sN},${name}))*(Search!$B$2:$B$${sN}=$B${r})*(Search!$C$2:$C$${sN}=$C${r}),0),0),""))` };
+      const pick = (col: string) => `INDEX(Search!$${col}$2:$${col}$${sN},$L${r})`;
+      ws.getCell(`D${r}`).value = { formula: `IF($L${r}="","",${pick("D")})` };
+      ws.getCell(`E${r}`).value = { formula: `IF($L${r}="","",IF($D${r}=${pick("D")},${pick("E")},""))` };
+      ws.getCell(`F${r}`).value = { formula: `IF($L${r}="","",IF(AND($D${r}=${pick("D")},$E${r}=${pick("E")}),${pick("F")},""))` };
+    }
     for (const col of "ABCDEFGHIJ") ws.getCell(`${col}${r}`).protection = { locked: r === 2 }; // row 2 (the sample) is locked
     ws.getCell(`K${r}`).value = {
       formula: `IF($A${r}="","",IF(SUMPRODUCT((${f("A")}=$B${r})*(${f("B")}=$C${r})*(${f("C")}=$D${r})*(${f("D")}=$E${r})*(${f("E")}=$F${r}))>0,"✓ OK","✗ not in the fee list"))`,
@@ -107,6 +137,8 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
       { type: "containsText", operator: "containsText", text: "✗", priority: 2, style: { font: { color: { argb: "FFB91C1C" }, bold: true } } },
     ],
   });
+
+  ws.getColumn(12).hidden = true;
 
   // Sample row: grey and locked, so nobody types over it (the upload skips it anyway).
   ws.getRow(2).eachCell((c) => { c.font = { italic: true, color: { argb: "FF9CA3AF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F4F6" } }; });
@@ -121,10 +153,11 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
     "",
     "1. Go to the 'Products' sheet. Row 2 is only a sample (grey, locked, ignored by the upload). Start on row 3, one product per row. The yellow columns are dropdowns: click the cell and use the arrow.",
     "2. Pick in this order: Platform → Jenis Toko → Category → Sub Category → Jenis Product. Each dropdown only shows what exists for your earlier choices. Platform and Jenis Toko are pre-filled with the most common choice (Shopee, Regular): change them when a product is on another platform.",
-    "3. Type Item Product, Modal Produk, Harga Jual, Berat (Kg) and Volume (cm3) as plain numbers (no 'Rp', no dots). You can fill up to 5,000 products per file.",
-    "4. The 'Fee check' column must say ✓ OK. If it says ✗, one of the dropdowns was changed or left empty: pick it again.",
-    "5. Do not rename, move or delete the header row. Do not add Owner or Store columns: you choose the client in the upload dialog.",
-    "6. Save as .xlsx (or .csv) and use 'Upload Bulk' on the Price Calculator page.",
+    "3. Type the Item Product name first. Category, Sub Category and Jenis Product then fill themselves when the name contains a known product type (for example 'Kipas Angin'). Check them. To change one, pick another value from its dropdown (the cells after it clear: pick those too). If nothing is found they stay empty: pick them from the dropdowns.",
+    "4. Type Modal Produk, Harga Jual, Berat (Kg) and Volume (cm3) as plain numbers (no 'Rp', no dots). You can fill up to 5,000 products per file.",
+    "5. The 'Fee check' column must say ✓ OK. If it says ✗, one of the dropdowns was changed or left empty: pick it again.",
+    "6. Do not rename, move or delete the header row. Do not add Owner or Store columns: you choose the client in the upload dialog.",
+    "7. SAVE the file in Excel (so the filled-in cells are stored), then use 'Upload Bulk' on the Price Calculator page.",
     "",
     "Google Sheets: File → Import → Upload this file. The dropdowns are normal Excel features; if Sheets does not keep a dependent dropdown, the 'Fee check' column and the upload still catch a wrong row.",
     "The lists come from the Marketplace Fee table as of the day you downloaded the file. Download it again after the fee table changes.",

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { FEE_SOURCE_CLIENT_ID } from "@/lib/feeSource";
+import { suggestTypes } from "@/lib/feeSuggest";
 
 export const dynamic = "force-dynamic";
 
@@ -679,14 +680,33 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
 }) {
   const [f, setF] = useState({
     item_name: "", owner: isOwnerLogin ? scopeOwner : "", store_name: "",
-    category: "", sub_category: "", jenis_product: "", platform: "Shopee", jenis_toko: "",
+    category: "", sub_category: "", jenis_product: "", platform: "Shopee",
+    // Shop type starts on the platform's first one (Shopee: Regular | Star | Star+), so the product name can already be matched.
+    jenis_toko: fees.filter((x) => x.platform === "Shopee").map((x) => x.jenis_toko || "").filter(Boolean).sort()[0] || "",
     modal_produk_rp: 0, harga_jual_rp: 0, weight_kg: 0, volume_cm3: 0,
   });
+  // Once the user picks Category / Sub Category / Jenis Product by hand, typing the name stops overwriting them.
+  const [feeTouched, setFeeTouched] = useState(false);
+  const [autoNote, setAutoNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
   const cascade = usePlatformFirstCascade(fees, f);
   const storeCascade = useStoreCascade(links, isOwnerLogin ? scopeOwner : f.owner);
+
+  // The product name -> the fee row (Jenis Product), and with it the Category and Sub Category.
+  const suggestions = useMemo(() => suggestTypes(fees, f.item_name, f.platform, f.jenis_toko), [fees, f.item_name, f.platform, f.jenis_toko]);
+  function applySuggestion(s: { item: string; category: string; sub_category: string; jenis_product: string }) {
+    setF((x) => ({ ...x, category: s.category, sub_category: s.sub_category, jenis_product: s.jenis_product }));
+    setAutoNote(s.item);
+  }
+  function onName(name: string) {
+    const next = { ...f, item_name: name };
+    const top = !feeTouched ? suggestTypes(fees, name, f.platform, f.jenis_toko, 1)[0] : undefined;
+    if (top?.strong) { next.category = top.category; next.sub_category = top.sub_category; next.jenis_product = top.jenis_product; setAutoNote(top.item); }
+    else if (!feeTouched) { next.category = ""; next.sub_category = ""; next.jenis_product = ""; setAutoNote(""); }
+    setF(next);
+  }
 
   // Escape closes, the page behind stops scrolling, the name field is focused.
   useEffect(() => {
@@ -727,7 +747,27 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
           <Section title="Product">
             <ModalField id="ap-name" label="Item Product *" full>
               <input id="ap-name" ref={nameRef} style={inputStyle} value={f.item_name} placeholder="e.g. Kipas angin meja 16 inch"
-                onChange={(e) => setF({ ...f, item_name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+                onChange={(e) => onName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+              {autoNote && !feeTouched && f.category && (
+                <div style={{ marginTop: 6, fontSize: 12, color: "var(--gold)" }}>
+                  ✓ Found “{autoNote}” → {f.category} › {f.sub_category}. Change it below if it is wrong.
+                </div>
+              )}
+              {suggestions.length > 0 && (!f.category || feeTouched || suggestions.length > 1) && (
+                <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
+                  <span style={{ color: "var(--muted)" }}>Product type:</span>
+                  {suggestions.map((s) => {
+                    const on = f.jenis_product === s.jenis_product && f.category === s.category && f.sub_category === s.sub_category;
+                    return (
+                      <button key={s.category + s.sub_category + s.jenis_product} type="button" onClick={() => { applySuggestion(s); setFeeTouched(false); }}
+                        title={`${s.category} › ${s.sub_category}`}
+                        style={{ padding: "3px 10px", borderRadius: 999, cursor: "pointer", fontSize: 12, border: `1px solid ${on ? "var(--gold)" : "rgba(201,162,39,.3)"}`, background: on ? "rgba(201,162,39,.18)" : "transparent", color: on ? "var(--gold)" : "#cdd9f0" }}>
+                        {s.item} <span style={{ color: "var(--muted)" }}>· {s.category}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </ModalField>
             {isOwnerLogin ? (
               <ModalField id="ap-owner" label="Owner"><div style={{ ...inputStyle, display: "flex", alignItems: "center" }}>{scopeOwner || "—"}</div></ModalField>
@@ -748,31 +788,36 @@ function AddProductModal({ fees, feeMap, links, isOwnerLogin, scopeOwner, onAdd,
           <Section title="Platform & fee category" hint="Pick the platform first — categories and fees are different on each platform, so the lists below only show that platform's choices.">
             <ModalField id="ap-plat" label="Platform">
               <select id="ap-plat" style={inputStyle} value={f.platform}
-                onChange={(e) => setF({ ...f, platform: e.target.value, jenis_toko: "", category: "", sub_category: "", jenis_product: "" })}>
+                onChange={(e) => { setFeeTouched(false); setAutoNote(""); setF({ ...f, platform: e.target.value, jenis_toko: "", category: "", sub_category: "", jenis_product: "" }); }}>
                 <option value="">Pick a platform…</option>{cascade.platforms.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </ModalField>
             <ModalField id="ap-jt" label="Jenis Toko">
               <select id="ap-jt" style={inputStyle} value={f.jenis_toko} disabled={!f.platform}
-                onChange={(e) => setF({ ...f, jenis_toko: e.target.value, category: "", sub_category: "", jenis_product: "" })}>
+                onChange={(e) => {
+                  const toko = e.target.value;
+                  const top = !feeTouched ? suggestTypes(fees, f.item_name, f.platform, toko, 1)[0] : undefined;
+                  setAutoNote(top?.strong ? top.item : "");
+                  setF({ ...f, jenis_toko: toko, category: top?.strong ? top.category : "", sub_category: top?.strong ? top.sub_category : "", jenis_product: top?.strong ? top.jenis_product : "" });
+                }}>
                 <option value="">{f.platform ? "—" : "Pick a platform first"}</option>{cascade.jenisTokos.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </ModalField>
             <ModalField id="ap-cat" label="Category">
               <select id="ap-cat" style={inputStyle} value={f.category} disabled={!f.platform}
-                onChange={(e) => setF({ ...f, category: e.target.value, sub_category: "", jenis_product: "" })}>
+                onChange={(e) => { setFeeTouched(true); setF({ ...f, category: e.target.value, sub_category: "", jenis_product: "" }); }}>
                 <option value="">{f.platform ? "—" : "Pick a platform first"}</option>{cascade.categories.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </ModalField>
             <ModalField id="ap-sub" label="Sub Category">
               <select id="ap-sub" style={inputStyle} value={f.sub_category} disabled={!f.category}
-                onChange={(e) => setF({ ...f, sub_category: e.target.value, jenis_product: "" })}>
+                onChange={(e) => { setFeeTouched(true); setF({ ...f, sub_category: e.target.value, jenis_product: "" }); }}>
                 <option value="">{f.category ? "—" : "Pick a category first"}</option>{cascade.subCategories.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </ModalField>
             <ModalField id="ap-jp" label="Jenis Product">
               <select id="ap-jp" style={inputStyle} value={f.jenis_product} disabled={!f.category}
-                onChange={(e) => setF({ ...f, jenis_product: e.target.value })}>
+                onChange={(e) => { setFeeTouched(true); setF({ ...f, jenis_product: e.target.value }); }}>
                 <option value="">{f.category ? "—" : "Pick a category first"}</option>{cascade.jenisProducts.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </ModalField>

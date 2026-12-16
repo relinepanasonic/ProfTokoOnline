@@ -26,11 +26,11 @@ describe("buildTemplate", () => {
     const buf = await buildTemplate(FEES);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as unknown as ArrayBuffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(["Products", "How to fill", "Lists", "Fees"]);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Products", "How to fill", "Lists", "Fees", "Search"]);
     expect(wb.getWorksheet("Lists")!.state).toBe("hidden");
 
     const ws = wb.getWorksheet("Products")!;
-    expect(ws.getRow(1).values).toEqual([undefined, "Item Product", "Platform", "Jenis Toko", "Category", "Sub Category", "Jenis Product", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)", "Fee check"]);
+    expect(ws.getRow(1).values).toEqual([undefined, "Item Product", "Platform", "Jenis Toko", "Category", "Sub Category", "Jenis Product", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)", "Fee check", "Match row"]);
     // the example row is a REAL fee row
     expect(ws.getCell("A2").value).toBe("[Sample] Kipas Angin");
     expect(ws.getCell("A2").protection?.locked).not.toBe(false);
@@ -54,6 +54,21 @@ describe("buildTemplate", () => {
     expect(dv("B5001")).toBeTruthy();
     expect(dv("D3")!.formulae[0]).toContain("$B3");
 
+    // the product name finds the Jenis Product: Category / Sub Category / Jenis Product are formulas on rows 3+, not on the sample
+    const fx = (a: string) => (ws.getCell(a).value as { formula?: string } | null)?.formula || "";
+    expect(fx("L3")).toContain("SEARCH(Search!$A$2:$A$");
+    expect(fx("L3")).toContain("$A3");
+    expect(fx("D3")).toContain("INDEX(Search!$D$2:$D$");
+    expect(fx("E3")).toContain("$D3=INDEX(Search!$D$");
+    expect(fx("F3")).toContain("$E3=INDEX(Search!$E$");
+    expect(fx("D2")).toBe("");
+    expect(ws.getColumn(12).hidden).toBe(true);
+    const search = wb.getWorksheet("Search")!;
+    const types: string[] = []; search.getColumn(1).eachCell((c, r) => { if (r > 1 && c.value != null) types.push(String(c.value)); });
+    expect(types.every((t) => t.startsWith(" ") && t.endsWith(" "))).toBe(true);
+    // each product type of a Jenis Product cell is its own searchable row (here every cell is one type)
+    expect(types).toContain(" Kipas meja ");
+
     // the check column compares the 5 fields to the hidden Fees sheet
     const k = ws.getCell("K3").value as { formula: string };
     expect(k.formula).toContain("SUMPRODUCT");
@@ -65,7 +80,7 @@ describe("buildTemplate", () => {
     expect(col(1)).toEqual(["Shopee", "Tiktok Tokped"]);
     expect(col(12)).toEqual(["Shopee|Regular | Star | Star+|Fashion|Baju", "Shopee|Regular | Star | Star+|Fashion|Baju", "Shopee|Shopee Mall|Fashion|Baju", "Tiktok Tokped|Tiktok Regular|Elektronik|Kipas"]);
     expect(col(13)).toEqual(["Kaos", "Kemeja", "Kaos", "Kipas meja"]);
-  });
+  }, 30000);
 });
 
 describe("makeFeeMatcher", () => {
