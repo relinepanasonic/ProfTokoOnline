@@ -6,10 +6,12 @@ alter table profiles add column if not exists is_founder boolean not null defaul
 
 -- Nobody can grant or remove Founder from the app: the flag changes only with the service role / SQL editor.
 create or replace function profiles_guard_founder() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql set search_path = public as $$
 begin
   if (tg_op = 'INSERT' and new.is_founder) or (tg_op = 'UPDATE' and new.is_founder is distinct from old.is_founder) then
-    if coalesce(auth.role(), '') not in ('service_role') and current_user not in ('postgres', 'supabase_admin') then
+    -- NOT security definer: current_user is the caller's database role. App users are 'authenticated'/'anon';
+    -- the service role and the SQL editor are not, so they can grant it.
+    if current_user in ('authenticated', 'anon') then
       raise exception 'Founder can only be granted by the database owner';
     end if;
   end if;
