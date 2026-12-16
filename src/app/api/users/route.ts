@@ -26,8 +26,8 @@ function isScopedRole(role?: string) {
 
 // Resolve which client the new/edited user belongs to + guard role escalation.
 function resolveClient(mgr: Caller, bodyClientId?: string, targetRole?: string): string | null | "ERR" {
-  // only a founder may create a superadmin (Founder > Super Admin); nobody creates a founder here
-  if (targetRole === "superadmin" && !mgr.founder) return "ERR";
+  // a superadmin (or the founder) may create another superadmin; the founder flag is never set from the app
+  if (targetRole === "superadmin" && mgr.role !== "superadmin") return "ERR";
   if (!isScopedRole(targetRole)) return null; // global roles carry no client
   if (mgr.role === "superadmin") return bodyClientId ?? null;
   return bodyClientId ?? mgr.client_id;
@@ -80,11 +80,11 @@ export async function PATCH(req: NextRequest) {
 
   const admin = createAdminClient();
 
-  // Founder > Super Admin: only a founder may edit a founder or a superadmin, or make someone a superadmin.
+  // The founder account can only be changed by the founder.
   if (!mgr.founder) {
-    const { data: target } = await admin.from("profiles").select("role, is_founder").eq("id", id).single();
-    if (!target || target.is_founder || target.role === "superadmin" || role === "superadmin")
-      return NextResponse.json({ error: "Only a Founder can change this account" }, { status: 403 });
+    const { data: target } = await admin.from("profiles").select("is_founder").eq("id", id).single();
+    if (!target || target.is_founder)
+      return NextResponse.json({ error: "Only the Founder can change this account" }, { status: 403 });
   }
 
   // client_admin is global but may never touch superadmins (neither target nor target role)

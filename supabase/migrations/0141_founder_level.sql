@@ -1,7 +1,7 @@
 -- 0141_founder_level.sql
 -- Founder = the level above Super Admin. A founder is a superadmin in every RLS policy (role stays 'superadmin',
--- so nothing else changes) plus profiles.is_founder = true. Only a founder may create, edit or delete another
--- founder or a superadmin (enforced in /api/users).
+-- so nothing else changes) plus profiles.is_founder = true. A superadmin can create another superadmin but only the Founder can delete a superadmin or the Founder;
+-- only one Founder can exist.
 alter table profiles add column if not exists is_founder boolean not null default false;
 
 -- Nobody can grant or remove Founder from the app: the flag changes only with the service role / SQL editor.
@@ -20,3 +20,6 @@ end $$;
 drop trigger if exists profiles_guard_founder on profiles;
 create trigger profiles_guard_founder before insert or update on profiles
   for each row execute function profiles_guard_founder();
+
+-- There is exactly one Founder.
+create unique index if not exists profiles_one_founder on profiles (is_founder) where is_founder;
