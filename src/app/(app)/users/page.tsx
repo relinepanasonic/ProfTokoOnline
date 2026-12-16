@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 type Profile = {
   id: string; email: string | null; display_name: string | null;
-  username: string | null; role: string; scope_store: string | null; scope_owner: string | null;
+  username: string | null; is_founder?: boolean | null; role: string; scope_store: string | null; scope_owner: string | null;
   plan_type: string | null; subscription_end: string | null;
   brand: string | null; nama_toko: string | null; phone: string | null;
   contacted: boolean; created_at: string;
@@ -137,7 +137,7 @@ export default function UsersPage() {
 
   const reload = useCallback(async () => {
     const [{ data: p }, h] = await Promise.all([
-      supabase.from("profiles").select("id,email,display_name,username,role,scope_store,scope_owner,plan_type,subscription_end,brand,nama_toko,phone,contacted,created_at").order("display_name"),
+      supabase.from("profiles").select("id,email,display_name,username,is_founder,role,scope_store,scope_owner,plan_type,subscription_end,brand,nama_toko,phone,contacted,created_at").order("display_name"),
       getAuthHeader(),
     ]);
     setRows((p as Profile[]) || []);
@@ -338,9 +338,9 @@ export default function UsersPage() {
                 <td style={{ color: "#c9a227", fontFamily: "monospace", fontSize: 12 }}>{r.username || "—"}</td>
                 <td>
                   <span style={{ padding: "3px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700,
-                    background: `${roleColor[r.role] ?? "#888"}22`, color: roleColor[r.role] ?? "#888",
-                    border: `1px solid ${roleColor[r.role] ?? "#888"}44` }}>
-                    {ROLE_LABEL[r.role] || r.role}
+                    background: `${r.is_founder ? "#c9a227" : roleColor[r.role] ?? "#888"}22`, color: r.is_founder ? "#c9a227" : roleColor[r.role] ?? "#888",
+                    border: `1px solid ${r.is_founder ? "#c9a227" : roleColor[r.role] ?? "#888"}44` }}>
+                    {r.is_founder ? "Founder" : ROLE_LABEL[r.role] || r.role}
                   </span>
                 </td>
                 <td>

@@ -95,6 +95,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [supabase] = useState(() => createClient());
   const { t } = useLang();
   const [role, setRole] = useState<Role>();
+  const [founder, setFounder] = useState(false);
   const [name, setName] = useState("—");
   const [clientName, setClientName] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -113,9 +114,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
       const { data: p } = await supabase
-        .from("profiles").select("role, display_name, client_id, plan_type, subscription_end").eq("id", user.id).single();
+        .from("profiles").select("role, display_name, client_id, plan_type, subscription_end, is_founder").eq("id", user.id).single();
       if (p) {
         setRole(p.role as Role);
+        setFounder(!!p.is_founder);
         setPlan((p.plan_type as Plan) ?? undefined);
         setSubEnd(p.subscription_end ?? null);
         setName(p.display_name || user.email?.split("@")[0] || "User");
@@ -224,7 +226,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             {isOwner && plan && <SubPill plan={plan} daysLeft={daysLeft} expired={isExpired} t={t} />}
             <div className="user-badge">
               <span>{name}</span>
-              {role && <span className="user-role">{isOwner && plan ? PLAN_LABEL[plan] : ROLE_LABEL[role]}</span>}
+              {role && <span className="user-role">{isOwner && plan ? PLAN_LABEL[plan] : founder ? "Founder" : ROLE_LABEL[role]}</span>}
             </div>
             <button className="btn-logout" onClick={logout}>{t("Logout")}</button>
           </div>

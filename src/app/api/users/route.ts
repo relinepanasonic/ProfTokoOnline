@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
-type Caller = { id: string; role: string; client_id: string | null };
+type Caller = { id: string; role: string; client_id: string | null; founder: boolean };
 
 // Verify the caller and return their profile, or null if not allowed to manage users.
 async function getManager(): Promise<Caller | null> {
@@ -12,10 +12,10 @@ async function getManager(): Promise<Caller | null> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
   const { data: p } = await supabase
-    .from("profiles").select("role, client_id").eq("id", user.id).single();
+    .from("profiles").select("role, client_id, is_founder").eq("id", user.id).single();
   if (!p) return null;
   if (!["superadmin", "client_admin"].includes(p.role)) return null;
-  return { id: user.id, role: p.role, client_id: p.client_id };
+  return { id: user.id, role: p.role, client_id: p.client_id, founder: !!p.is_founder };
 }
 
 // Only branch_manager / store_user are client-scoped. superadmin & client_admin
@@ -26,8 +26,8 @@ function isScopedRole(role?: string) {
 
 // Resolve which client the new/edited user belongs to + guard role escalation.
 function resolveClient(mgr: Caller, bodyClientId?: string, targetRole?: string): string | null | "ERR" {
-  // only superadmin may create another superadmin
-  if (targetRole === "superadmin" && mgr.role !== "superadmin") return "ERR";
+  // only a founder may create a superadmin (Founder > Super Admin); nobody creates a founder here
+  if (targetRole === "superadmin" && !mgr.founder) return "ERR";
   if (!isScopedRole(targetRole)) return null; // global roles carry no client
   if (mgr.role === "superadmin") return bodyClientId ?? null;
   return bodyClientId ?? mgr.client_id;
@@ -79,6 +79,13 @@ export async function PATCH(req: NextRequest) {
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
   const admin = createAdminClient();
+
+  // Founder > Super Admin: only a founder may edit a founder or a superadmin, or make someone a superadmin.
+  if (!mgr.founder) {
+    const { data: target } = await admin.from("profiles").select("role, is_founder").eq("id", id).single();
+    if (!target || target.is_founder || target.role === "superadmin" || role === "superadmin")
+      return NextResponse.json({ error: "Only a Founder can change this account" }, { status: 403 });
+  }
 
   // client_admin is global but may never touch superadmins (neither target nor target role)
   if (mgr.role === "client_admin") {
@@ -148,10 +155,10 @@ export async function DELETE(req: NextRequest) {
   if (id === mgr.id) return NextResponse.json({ error: "Cannot delete yourself" }, { status: 400 });
 
   const admin = createAdminClient();
-  if (mgr.role === "client_admin") {
-    const { data: target } = await admin.from("profiles").select("role").eq("id", id).single();
-    if (!target || target.role === "superadmin")
-      return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  if (!mgr.founder) {
+    const { data: target } = await admin.from("profiles").select("role, is_founder").eq("id", id).single();
+    if (!target || target.is_founder || target.role === "superadmin")
+      return NextResponse.json({ error: "Only a Founder can delete this account" }, { status: 403 });
   }
   const { error } = await admin.auth.admin.deleteUser(id); // cascades profile
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
