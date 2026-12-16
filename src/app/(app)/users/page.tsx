@@ -99,6 +99,25 @@ export default function UsersPage() {
   const [supabase] = useState(() => createClient());
   const [myRole,  setMyRole]  = useState<string>("");
   const isClientAdmin = myRole === "client_admin";
+  const [isFounder, setIsFounder] = useState(false);
+  const [wsList, setWsList] = useState<{ id: string; name: string; users: number; uploads: number; stores: number }[]>([]);
+  const [wsDel, setWsDel] = useState<{ id: string; name: string } | null>(null);
+  const [wsConfirm, setWsConfirm] = useState("");
+  const [wsBusy, setWsBusy] = useState(false);
+  const [wsMsg, setWsMsg] = useState("");
+  const loadWs = useCallback(async () => {
+    const r = await fetch("/api/clients", { cache: "no-store" });
+    if (r.ok) setWsList((await r.json()).clients ?? []);
+  }, []);
+  async function deleteWs() {
+    if (!wsDel) return;
+    setWsBusy(true); setWsMsg("");
+    const r = await fetch("/api/clients", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: wsDel.id, confirm: wsConfirm }) });
+    const j = await r.json().catch(() => ({}));
+    setWsBusy(false);
+    if (r.ok) { setWsDel(null); setWsConfirm(""); setWsMsg(`Deleted ${j.deleted}.`); loadWs(); reload(); }
+    else setWsMsg(j.error || "Delete failed");
+  }
   const [rows,    setRows]    = useState<Profile[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [unclaimed, setUnclaimed] = useState<UnclaimedOwner[]>([]);
@@ -151,14 +170,14 @@ export default function UsersPage() {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const { data: mp } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-        if (mp) setMyRole(mp.role);
+        const { data: mp } = await supabase.from("profiles").select("role, is_founder").eq("id", user.id).single();
+        if (mp) { setMyRole(mp.role); if (mp.is_founder) { setIsFounder(true); loadWs(); } }
       }
       const { data: sl } = await supabase.from("store_links").select("owner,brand,store_name").order("owner");
       setStores((sl as StoreLink[]) || []);
       reload();
     })();
-  }, [supabase, reload]);
+  }, [supabase, reload, loadWs]);
 
   const distinctOwners = Array.from(new Set(stores.map((s) => s.owner).filter(Boolean) as string[])).sort();
   const isOwnerRole = form.role === "branch_manager";
@@ -444,6 +463,43 @@ export default function UsersPage() {
           </div>
         </div>
       )}
+
+      {isFounder && (
+        <div className="panel" style={{ marginTop: 20, borderColor: "rgba(239,68,68,0.35)" }}>
+          <div style={{ fontWeight: 700, color: "#f87171", marginBottom: 4 }}>Founder only · Client workspaces</div>
+          <div style={{ fontSize: 12, color: "#7b8db0", marginBottom: 10 }}>Deleting a client removes all its data (stores, uploads, sales, ads) and its Owner/Admin logins. It cannot be undone. Super Admin and Founder logins are never deleted.</div>
+          <table className="tbl">
+            <thead><tr><th>Client</th><th>Logins</th><th>Stores</th><th>Uploads</th><th></th></tr></thead>
+            <tbody>
+              {wsList.map((w) => (
+                <tr key={w.id}>
+                  <td>{w.name}</td><td>{w.users}</td><td>{w.stores}</td><td>{w.uploads}</td>
+                  <td style={{ textAlign: "right" }}>
+                    <button onClick={() => { setWsDel({ id: w.id, name: w.name }); setWsConfirm(""); setWsMsg(""); }}
+                      style={{ padding: "5px 12px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.08)", color: "#f87171", fontSize: 12, cursor: "pointer" }}>Delete client</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {wsMsg && !wsDel && <div style={{ marginTop: 8, fontSize: 12, color: "#c9a227" }}>{wsMsg}</div>}
+        </div>
+      )}
+      {wsDel && createPortal(
+        <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ background: "#0f1930", border: "1px solid rgba(239,68,68,.4)", borderRadius: 14, padding: 22, width: "min(440px,100%)" }}>
+            <div style={{ fontWeight: 700, color: "#f87171", fontSize: 16 }}>Delete “{wsDel.name}” for good?</div>
+            <p style={{ fontSize: 13, color: "#9fb0d0", margin: "10px 0" }}>Every store, upload, sale and ad of this client and its Owner/Admin logins will be erased. This cannot be undone. Type the client name to confirm.</p>
+            <input value={wsConfirm} onChange={(e) => setWsConfirm(e.target.value)} placeholder={wsDel.name} autoFocus
+              style={{ width: "100%", padding: "9px 12px", borderRadius: 8, border: "1px solid rgba(255,255,255,.15)", background: "transparent", color: "#fff" }} />
+            {wsMsg && <div style={{ marginTop: 8, fontSize: 12, color: "#f87171" }}>{wsMsg}</div>}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
+              <button disabled={wsBusy} onClick={() => setWsDel(null)} style={{ padding: "7px 14px", borderRadius: 8, border: "1px solid rgba(255,255,255,.2)", background: "transparent", color: "#cdd9f0", cursor: "pointer" }}>Cancel</button>
+              <button disabled={wsBusy || wsConfirm.trim() !== wsDel.name} onClick={deleteWs}
+                style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: wsConfirm.trim() === wsDel.name ? "#dc2626" : "#5b2323", color: "#fff", cursor: "pointer", fontWeight: 700 }}>{wsBusy ? "Deleting…" : "Delete forever"}</button>
+            </div>
+          </div>
+        </div>, document.body)}
 
       {/* ── Modal ── */}
       {showForm && typeof document !== "undefined" && createPortal(
