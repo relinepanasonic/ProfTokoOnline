@@ -86,13 +86,17 @@ export function weekCompleteness(rows: UploadLite[], target: { year: number; mon
     if (DATE_RE.test(s) && (!g.start || s > g.start)) g.start = s;
   }
 
-  const weeks: WeekStatus[] = [];
-  for (const g of groups.values()) {
+  const inMonth = Array.from(groups.values()).filter((g) => {
     let y = g.year, m = MONTHS_ID.indexOf(g.bulan) + 1;
     if (g.start) { y = Number(g.start.slice(0, 4)); m = Number(g.start.slice(5, 7)); }
-    if (y !== target.year || m !== target.month) continue;
-    const have = FILE_KEYS.filter((k) => g.have.has(k));
-    const missing = FILE_KEYS.filter((k) => !g.have.has(k));
+    return y === target.year && m === target.month;
+  });
+  // A store that runs no Group Ads (no Group Ads file in any week of the month) is complete with the other 4 files.
+  const needed = inMonth.some((g) => g.have.has("group")) ? FILE_KEYS : FILE_KEYS.filter((k) => k !== "group");
+  const weeks: WeekStatus[] = [];
+  for (const g of inMonth) {
+    const have = needed.filter((k) => g.have.has(k));
+    const missing = needed.filter((k) => !g.have.has(k));
     weeks.push({ week: g.week, no: Number(/\d+/.exec(g.week)?.[0] || 0), start: g.start, have, missing, complete: missing.length === 0 });
   }
   weeks.sort((a, b) => (a.start || a.week).localeCompare(b.start || b.week));
