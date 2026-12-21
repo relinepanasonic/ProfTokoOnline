@@ -106,13 +106,18 @@ export default function SendWeeklyReport({ store, week, group }: { store: string
             )}
             {note?.kind === "err" && <div style={{ fontSize: 13, color: "#f87171", marginBottom: 10 }}>{note.text}</div>}
             {alreadySentLine}
+            {busy === "send" && (
+              <div style={{ fontSize: 12.5, color: "var(--gold)", display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <Spin /> Updating this week&apos;s numbers and sending to the group. This can take up to a minute — please keep this window open.
+              </div>
+            )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
               <button type="button" disabled={!!busy} onClick={() => { setPreview(null); setNote(null); }}
                 style={{ padding: "9px 18px", borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "#cdd9f0", cursor: busy ? "default" : "pointer" }}>
                 Cancel
               </button>
               <button type="button" className="btn-gold" disabled={!!busy || !!again} onClick={() => call("send", resend)} style={{ padding: "9px 26px" }}>
-                {busy === "send" ? "Sending…" : "Send"}
+                {busy === "send" ? <><Spin /> Sending…</> : "Send"}
               </button>
             </div>
           </div>
@@ -127,7 +132,7 @@ export default function SendWeeklyReport({ store, week, group }: { store: string
       <button className="btn-gold" type="button" disabled={!week || !!busy || noGroup}
         title={!week ? "These uploads have no week date" : noGroup ? NO_GROUP_TEXT : `Send the week of ${fmtDate(week)} to the client group (Oli)`}
         onClick={() => call("preview", resend)} style={{ padding: "5px 11px", fontSize: 11.5, borderRadius: 9, whiteSpace: "nowrap" }}>
-        {busy === "preview" ? "Preparing…" : "Send weekly"}
+        {busy === "preview" ? <><Spin /> Preparing…</> : "Send weekly"}
       </button>
       {noGroup && <div style={small("#fbbf24")} title={NO_GROUP_TEXT}>No WhatsApp group yet</div>}
       {!preview && again && (
@@ -143,4 +148,9 @@ export default function SendWeeklyReport({ store, week, group }: { store: string
       {modalNode}
     </div>
   );
+}
+
+// Small rotating ring for "still working" states.
+function Spin() {
+  return <span aria-hidden style={{ display: "inline-block", width: 12, height: 12, borderRadius: "50%", border: "2px solid currentColor", borderTopColor: "transparent", animation: "ptSpin .7s linear infinite", verticalAlign: "-2px", marginRight: 2 }} />;
 }
