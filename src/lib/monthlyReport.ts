@@ -31,12 +31,12 @@ export function parseMonthKey(key: string | null | undefined): MonthRef | null {
 }
 
 /** The month asked for (default: the previous one). Only FINISHED months are valid: never the current or a future month. */
-export function resolveMonth(today: string, key?: string | null): MonthRef | null {
+export function resolveMonth(today: string, key?: string | null, allowCurrent = false): MonthRef | null {
   if (!key) return previousMonth(today);
   const ref = parseMonthKey(key);
   if (!ref) return null;
   const cur = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7));
-  return ref.year * 12 + ref.month < cur ? ref : null;
+  return ref.year * 12 + ref.month < cur + (allowCurrent ? 1 : 0) ? ref : null;
 }
 
 export const FILE_KEYS = ["perf", "spos", "ads", "gmv", "group"] as const;

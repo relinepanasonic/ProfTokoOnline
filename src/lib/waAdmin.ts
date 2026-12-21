@@ -57,8 +57,8 @@ export async function storeCompleteness(supabase: SupabaseClient, store: string,
 }
 
 /** The month a request asks for (?month= / form field), default the previous one; null when it is not a finished month. */
-export function monthFromRequest(key: string | null | undefined): MonthRef | null {
-  return resolveMonth(jakartaToday(), key);
+export function monthFromRequest(key: string | null | undefined, allowCurrent = false): MonthRef | null {
+  return resolveMonth(jakartaToday(), key, allowCurrent);
 }
 
 export type StoreMonth = { store: string } & Completeness;

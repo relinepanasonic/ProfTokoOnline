@@ -16,15 +16,17 @@ export async function GET(req: NextRequest) {
   const auth = await requireAdmin(supabase);
   if ("res" in auth) return auth.res;
 
-  const month = monthFromRequest(req.nextUrl.searchParams.get("month"));
-  if (!month) return json({ error: "bad_request", message: "month must be a finished month, as YYYY-MM" }, 400);
+  // The running month may be looked at too (its weekly reports can be sent); only a finished month can get the monthly report.
+  const month = monthFromRequest(req.nextUrl.searchParams.get("month"), true);
+  if (!month) return json({ error: "bad_request", message: "month must be YYYY-MM and not in the future" }, 400);
+  const finished = !!monthFromRequest(month.key);
 
   let stores;
   try { stores = await tenantCompleteness(supabase, month); }
   catch { return json({ error: "server_error", message: "Could not read the uploads." }, 500); }
 
   return json({
-    month: { key: month.key, name: month.name, year: month.year },
+    month: { key: month.key, name: month.name, year: month.year, finished },
     needed: 4,
     stores: stores.map((s) => ({
       store: s.store, done: s.done, ready: s.ready,

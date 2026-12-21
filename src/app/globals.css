@@ -104,6 +104,11 @@ body{
   background:rgba(10,22,40,.6);color:var(--text);-webkit-appearance:none;outline:none;cursor:pointer}
 .filterbar select:focus,.fld select:focus,.fld input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,162,39,.15)}
 .filterbar option,.fld option{background:var(--navy);color:var(--text)}
+/* every native dropdown list (the open list of any <select>) in the navy / gold scheme */
+select{color-scheme:dark}
+select option,select optgroup{background:var(--navy);color:var(--text)}
+select option:checked,select option:hover{background:var(--navy3);color:#fff}
+select option:disabled{color:var(--muted)}
 /* native date picker icon: tint the default black glyph to brand grey/white */
 input[type="date"]::-webkit-calendar-picker-indicator{
   filter:invert(85%) sepia(6%) saturate(400%) hue-rotate(180deg) brightness(95%);

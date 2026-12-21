@@ -8,16 +8,17 @@ import SendWeeklyReport from "./SendWeeklyReport";
 
 type Week = { no: number; start: string | null; have: number; total: number; missing: string[] };
 type StoreRow = { store: string; done: number; ready: boolean; weeks: Week[] };
-type Overview = { month: { key: string; name: string; year: number }; needed: number; stores: StoreRow[] };
+type Overview = { month: { key: string; name: string; year: number; finished?: boolean }; needed: number; stores: StoreRow[] };
 
 // "Weekly and monthly client report": every store with uploads in a finished month — W1..W5 (all 5 files / n of 5 / nothing),
 // the number of complete weeks, "Send weekly" under every week that has files, and the "Finish all report" button of each store. Nothing is sent without a click.
-// Defaults to the previous month; the current month is never offered. Admin screen only.
+// Defaults to the previous month. The running month can be picked too, only to send its weekly reports; its monthly report waits until the month is over. Admin screen only.
 export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number }) {
   // "Today" is only used to pick the default and the selectable range (the server re-checks every request).
   const [now] = useState(() => new Date(Date.now() + 7 * 3_600_000)); // Asia/Jakarta
   const curY = now.getUTCFullYear(), curM = now.getUTCMonth() + 1;
   const prevY = curM === 1 ? curY - 1 : curY, prevM = curM === 1 ? 12 : curM - 1;
+  // Opens on the previous month (the monthly report), but the running month can be picked to send its weekly reports.
   const [year, setYear] = useState(prevY);
   const [month, setMonth] = useState(prevM);
   const [data, setData] = useState<Overview | null>(null);
@@ -45,14 +46,15 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
     return () => { off = true; };
   }, [stamp]);
 
-  // Months of `year` that are finished (before the current month).
-  const maxMonth = year < curY ? 12 : year === curY ? curM - 1 : 0;
-  const years = Array.from({ length: 4 }, (_, i) => curY - i).filter((y) => y < curY || curM > 1);
+  // Months of `year` that can be picked: the finished ones and the running one (never a future month).
+  const maxMonth = year < curY ? 12 : year === curY ? curM : 0;
+  const years = Array.from({ length: 4 }, (_, i) => curY - i);
+  const running = year === curY && month === curM;
   const key = `${year}-${String(month).padStart(2, "0")}`;
 
   function pickYear(y: number) {
     setYear(y);
-    const max = y < curY ? 12 : curM - 1;
+    const max = y < curY ? 12 : curM;
     setMonth((m) => Math.min(m, Math.max(max, 1)));
   }
 
@@ -95,7 +97,7 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
           </label>
           <label style={{ fontSize: 12, color: "var(--muted)" }}>Month
             <select value={month} onChange={(e) => setMonth(Number(e.target.value))} style={{ display: "block", marginTop: 4, minWidth: 150 }}>
-              {MONTHS_ID.slice(0, Math.max(maxMonth, 0)).map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              {MONTHS_ID.slice(0, Math.max(maxMonth, 0)).map((m, i) => <option key={m} value={i + 1}>{m}{year === curY && i + 1 === curM ? " (running)" : ""}</option>)}
             </select>
           </label>
         </div>
@@ -142,7 +144,11 @@ export default function MonthlyReportPanel({ refreshKey }: { refreshKey?: number
                     );
                   })}
                   <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{s.done}</td>
-                  <td style={td}><FinishMonthlyReport key={`${s.store}|${data.month.key}`} store={s.store} month={data.month.key} listed={groups[s.store]} stamp={stamp} /></td>
+                  <td style={td}>
+                    {data.month.finished === false
+                      ? <span style={{ fontSize: 12, color: "var(--muted)" }}>After the month ends</span>
+                      : <FinishMonthlyReport key={`${s.store}|${data.month.key}`} store={s.store} month={data.month.key} listed={groups[s.store]} stamp={stamp} />}
+                  </td>
                 </tr>
               ))}
             </tbody>

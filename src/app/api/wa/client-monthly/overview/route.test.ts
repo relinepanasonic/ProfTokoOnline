@@ -57,8 +57,12 @@ describe("GET /api/wa/client-monthly/overview", () => {
     expect(b.weeks[4]).toMatchObject({ have: 0 });
   });
 
-  it("refuses the current month", async () => {
+  it("shows the running month (to send its weekly reports) but marks it not finished, and refuses a future month", async () => {
     const { GET } = await import("./route");
-    expect((await GET(get("?month=2026-12"))).status).toBe(400);
+    const cur = await GET(get("?month=2026-12"));
+    expect(cur.status).toBe(200);
+    expect((await cur.json()).month).toMatchObject({ key: "2026-12", finished: false });
+    expect((await (await GET(get("?month=2026-11"))).json()).month.finished).toBe(true);
+    expect((await GET(get("?month=2027-01"))).status).toBe(400);
   });
 });
