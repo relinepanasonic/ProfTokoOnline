@@ -24,6 +24,7 @@ export function RecordList() {
   const [myOwner, setMyOwner] = useState<string | null>(null); // set for an Owner login
   const [records, setRecords] = useState<Rec[] | null>(null);
   const [links, setLinks] = useState<Link_[]>([]);
+  const [outdated, setOutdated] = useState<Map<string, string>>(new Map()); // record id -> when its fees changed
   const [owner, setOwner] = useState("");
   const [store, setStore] = useState("");
   const [form, setForm] = useState<{ source: Rec | null; owner: string; store: string; date: string } | null>(null);
@@ -31,13 +32,15 @@ export function RecordList() {
   const [err, setErr] = useState("");
 
   const load = useCallback(async (cid: string) => {
-    const [r, l] = await Promise.all([
+    const [r, l, o] = await Promise.all([
       supabase.from("price_records").select("*,price_calc_items(count)").eq("client_id", cid).order("record_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000),
       supabase.from("store_links").select("owner,store_name").eq("client_id", cid).not("store_name", "is", null),
+      supabase.rpc("price_records_outdated"),
     ]);
     if (r.error) setErr(r.error.message);
     setRecords((r.data as Rec[]) || []);
     setLinks((l.data as Link_[]) || []);
+    setOutdated(new Map(((o.data as { record_id: string; changed_at: string }[]) || []).map((x) => [x.record_id, x.changed_at])));
   }, [supabase]);
 
   useEffect(() => {
@@ -87,7 +90,7 @@ export function RecordList() {
         if (!rows || rows.length < 1000) break;
       }
     }
-    router.push(`/calc?record=${data.id}${src ? `&from=${src.id}` : ""}`);
+    router.push(`/calc/record?id=${data.id}${src ? `&from=${src.id}` : ""}`);
   }
 
   async function remove(r: Rec) {
@@ -102,10 +105,10 @@ export function RecordList() {
     <div className="panel">
       <div className={s.head}>
         <div>
-          <h3>Price records</h3>
+          <h3>All price records</h3>
           <div className="hint">Each record is one store’s prices and margins on a date. Duplicate a record when prices change.</div>
         </div>
-        {canEdit && <button className="btn-gold" onClick={() => open(null)}>+ New price record</button>}
+        {canEdit && <button className="btn-gold" onClick={() => open(null)}>+ Create new price calculator</button>}
       </div>
       <div className={s.filters}>
         {myOwner === null && (
@@ -123,34 +126,57 @@ export function RecordList() {
       </div>
       {err && !form && <div className={s.error}>{err}</div>}
 
-      {records === null ? <p className={s.note}>Loading…</p> : !shown.length ? (
-        <p className={s.note}>No price records here yet.{canEdit ? " Press “+ New price record” to make the first one." : ""}</p>
-      ) : (
-        <ul className={s.records}>
-          {shown.map((r) => (
-            <li key={r.id}>
-              <Link href={`/calc?record=${r.id}`} className={s.recordLink}>
-                <b>{formatDate(r.record_date)}</b>
-                <span>{r.store_name}<small>{r.owner}</small></span>
-                <span>{(r.price_calc_items[0]?.count ?? 0).toLocaleString("id-ID")} products<small>{r.platform ? `${r.platform}, ${r.jenis_toko}` : "fees not chosen"}</small></span>
-                <span className={r.counted_at ? s.counted : s.pending}>
-                  {r.counted_at ? "Counted" : "Not counted yet"}
-                  <small>{r.counted_at ? `${formatDate(r.counted_at)} by ${r.counted_by_name}` : `created by ${r.created_by_name}`}</small>
-                </span>
-              </Link>
-              {canEdit && (
-                <div className={s.recordActions}>
-                  <button type="button" className="btn-ghost" onClick={() => open(r)}>Duplicate</button>
-                  <button type="button" className={s.close} title="Delete this record" aria-label="Delete this record" onClick={() => remove(r)}>×</button>
-                </div>
+      {outdated.size > 0 && (
+        <div className={s.alert} role="status">
+          <b>Marketplace fees changed since {formatDate([...outdated.values()].sort().at(-1)!)}.</b>{" "}
+          {outdated.size === 1 ? "1 record needs" : `${outdated.size} records need`} a recount with the newest fees. Open it and press Recount.
+        </div>
+      )}
+
+      {records === null ? <p className={s.note}>Loading…</p> : (
+        <div className="tbl-wrap scroll-x" style={{ overflowX: "auto" }}>
+          <table className="tbl" style={{ fontSize: 13, width: "100%", whiteSpace: "nowrap" }}>
+            <thead>
+              <tr><th>Date</th><th>Store</th><th>Owner</th><th className="num">Products</th><th>Marketplace</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => {
+                const since = outdated.get(r.id);
+                return (
+                  <tr key={r.id} className={s.row} onClick={() => router.push(`/calc/record?id=${r.id}`)}>
+                    <td><Link href={`/calc/record?id=${r.id}`} className={s.dateLink} onClick={(e) => e.stopPropagation()}>{formatDate(r.record_date)}</Link></td>
+                    <td>{r.store_name}</td>
+                    <td>{r.owner}</td>
+                    <td className="num">{(r.price_calc_items[0]?.count ?? 0).toLocaleString("id-ID")}</td>
+                    <td>{r.platform ? `${r.platform}, ${r.jenis_toko}` : "—"}</td>
+                    <td>
+                      {since ? <span className={s.pending}>Fees changed {formatDate(since)}, recount</span>
+                        : r.counted_at ? <span className={s.counted}>Counted {formatDate(r.counted_at)} by {r.counted_by_name}</span>
+                        : <span className={s.pending}>Not counted yet</span>}
+                    </td>
+                    <td onClick={(e) => e.stopPropagation()} style={{ textAlign: "right" }}>
+                      {canEdit && (
+                        <div className={s.recordActions}>
+                          <button type="button" className="btn-ghost" onClick={() => open(r)}>Duplicate</button>
+                          <button type="button" className={s.close} title="Delete this record" aria-label="Delete this record" onClick={() => remove(r)}>×</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {!shown.length && (
+                <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>
+                  No price records yet.{canEdit ? " Press “+ Create new price calculator” to make the first one." : ""}
+                </td></tr>
               )}
-            </li>
-          ))}
-        </ul>
+            </tbody>
+          </table>
+        </div>
       )}
 
       {form && (
-        <Modal title={form.source ? "Duplicate price record" : "New price record"} busy={busy} onClose={() => setForm(null)}
+        <Modal title={form.source ? "Duplicate price record" : "Create new price calculator"} busy={busy} onClose={() => setForm(null)}
           footer={<>
             {err && <span className={s.error}>{err}</span>}
             <button className="btn-ghost" onClick={() => setForm(null)} disabled={busy}>Cancel</button>

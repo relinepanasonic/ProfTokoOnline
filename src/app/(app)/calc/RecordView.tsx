@@ -62,6 +62,7 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
   const [sourceFees, setSourceFees] = useState<{ platform: string | null; jenis_toko: string | null; settings: Settings | null } | null>(null);
   const [showFees, setShowFees] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [feesChangedAt, setFeesChangedAt] = useState(""); // newest marketplace fee change after the count
   const [canEdit, setCanEdit] = useState(false);
   const [fees, setFees] = useState<Fee[]>([]);
   const [items, setItems] = useState<Item[]>([]);
@@ -107,6 +108,8 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
     setLinks(linkRows);
     setRecord(rec);
     setPrograms(progs);
+    const { data: outdated } = await supabase.rpc("price_records_outdated");
+    setFeesChangedAt((outdated as { record_id: string; changed_at: string }[] | null)?.find((x) => x.record_id === recordId)?.changed_at ?? "");
     setLoading(false);
   }, [supabase, recordId]);
 
@@ -343,6 +346,14 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
               <span style={{ color: "#fbbf24" }}>Prices and margins are not counted until you choose the fees for this store.</span>
             )}
             {canEdit && <button type="button" className={counted ? "btn-ghost" : "btn-gold"} style={{ marginLeft: "auto" }} onClick={() => setShowFees(true)}>{counted ? "Change fees" : "Choose fees and count"}</button>}
+          </div>
+        )}
+
+        {feesChangedAt && (
+          <div className={ui.alert} role="status">
+            <b>Marketplace fees changed on {formatDate(feesChangedAt)}.</b> This record still uses the old fees.
+            To keep it as it is, duplicate it from the list instead.
+            {canEdit && <button type="button" className="btn-gold" onClick={() => setShowFees(true)}>Recount with newest fees</button>}
           </div>
         )}
 

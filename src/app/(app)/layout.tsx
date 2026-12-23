@@ -91,7 +91,9 @@ function LangToggle() {
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const path = usePathname();
+  const fullPath = usePathname();
+  // One price record (/calc/record) belongs to Price Calculator: same access and same highlighted menu item.
+  const path = fullPath === "/calc/record" ? "/calc" : fullPath;
   const [supabase] = useState(() => createClient());
   const { t } = useLang();
   const [role, setRole] = useState<Role>();
@@ -107,7 +109,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => { setNow(Date.now()); }, []);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setMenuOpen(false); }, [path]);
+  useEffect(() => { setMenuOpen(false); }, [fullPath]);
 
   useEffect(() => {
     (async () => {
