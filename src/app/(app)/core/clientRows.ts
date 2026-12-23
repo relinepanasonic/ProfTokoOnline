@@ -1,41 +1,42 @@
 export type Kind = "owner" | "brand" | "store";
 export type LinkRow = { owner: string | null; brand: string | null; store_name: string | null };
-export type ClientGroup = { owner: string; rows: { brand: string; store: string }[] };
+export type BrandRow = { key: string; brand: string; owner: string; stores: string[] };
 
-/** Owner → (brand, store) rows. Every name appears once, also the ones not connected yet (owner "" group). */
-export function buildClientRows(owners: string[], brands: string[], stores: string[], links: LinkRow[], q = ""): ClientGroup[] {
-  const ownerOfBrand = new Map<string, string>();
-  for (const l of links) if (l.brand && l.owner && !ownerOfBrand.has(l.brand)) ownerOfBrand.set(l.brand, l.owner);
-
-  const rows: { owner: string; brand: string; store: string }[] = [];
-  const seen = new Set<string>();
-  const usedBrand = new Set<string>();
-  const usedStore = new Set<string>();
+/**
+ * One row per brand (its owner and its stores), A to Z by brand. Owners and stores that have no brand yet get
+ * their own row at the end.
+ */
+export function buildBrandRows(owners: string[], brands: string[], stores: string[], links: LinkRow[], q = ""): BrandRow[] {
+  const rows = new Map<string, BrandRow>();
+  const brandRow = (brand: string) => {
+    let r = rows.get(`b:${brand}`);
+    if (!r) rows.set(`b:${brand}`, (r = { key: `b:${brand}`, brand, owner: "", stores: [] }));
+    return r;
+  };
+  for (const b of brands) brandRow(b);
+  const ownerSeen = new Set<string>();
+  const storeSeen = new Set<string>();
   for (const l of links) {
-    if (!l.store_name || usedStore.has(l.store_name)) continue;
-    const brand = l.brand || "";
-    const owner = l.owner || ownerOfBrand.get(brand) || "";
-    rows.push({ owner, brand, store: l.store_name });
-    usedStore.add(l.store_name);
-    if (brand) usedBrand.add(brand);
+    if (!l.brand) continue;
+    const r = brandRow(l.brand);
+    if (l.owner && !r.owner) r.owner = l.owner;
+    if (l.store_name && !storeSeen.has(l.store_name)) { r.stores.push(l.store_name); storeSeen.add(l.store_name); }
   }
-  for (const b of new Set([...brands, ...ownerOfBrand.keys()])) {
-    if (!usedBrand.has(b)) rows.push({ owner: ownerOfBrand.get(b) || "", brand: b, store: "" });
+  for (const r of rows.values()) if (r.owner) ownerSeen.add(r.owner);
+  // stores without a brand, then owners with nothing at all
+  for (const l of links) {
+    if (l.brand || !l.store_name || storeSeen.has(l.store_name)) continue;
+    storeSeen.add(l.store_name);
+    rows.set(`s:${l.store_name}`, { key: `s:${l.store_name}`, brand: "", owner: l.owner || "", stores: [l.store_name] });
+    if (l.owner) ownerSeen.add(l.owner);
   }
-  for (const s of stores) if (!usedStore.has(s)) rows.push({ owner: "", brand: "", store: s });
-  for (const r of rows) seen.add(r.owner);
-  for (const o of owners) if (!seen.has(o)) rows.push({ owner: o, brand: "", store: "" });
+  for (const s of stores) if (!storeSeen.has(s)) rows.set(`s:${s}`, { key: `s:${s}`, brand: "", owner: "", stores: [s] });
+  for (const o of owners) if (!ownerSeen.has(o)) rows.set(`o:${o}`, { key: `o:${o}`, brand: "", owner: o, stores: [] });
 
+  const az = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
   const needle = q.trim().toLowerCase();
-  const byOwner = new Map<string, { brand: string; store: string }[]>();
-  for (const r of rows) {
-    if (needle && ![r.owner, r.brand, r.store].some((v) => v.toLowerCase().includes(needle))) continue;
-    const list = byOwner.get(r.owner) || [];
-    list.push({ brand: r.brand, store: r.store });
-    byOwner.set(r.owner, list);
-  }
-  // A to Z; the "not connected" group goes last.
-  return [...byOwner.entries()]
-    .sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
-    .map(([owner, list]) => ({ owner, rows: list.sort((a, b) => a.brand.localeCompare(b.brand) || a.store.localeCompare(b.store)) }));
+  return [...rows.values()]
+    .filter((r) => !needle || [r.brand, r.owner, ...r.stores].some((v) => v.toLowerCase().includes(needle)))
+    .map((r) => ({ ...r, stores: [...r.stores].sort(az) }))
+    .sort((a, b) => (!a.brand !== !b.brand ? (a.brand ? -1 : 1) : az(a.brand, b.brand) || az(a.owner, b.owner) || az(a.stores[0] || "", b.stores[0] || "")));
 }

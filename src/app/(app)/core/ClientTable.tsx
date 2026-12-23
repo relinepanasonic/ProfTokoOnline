@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import LoginEditor from "@/components/LoginEditor";
-import { buildClientRows, type Kind, type LinkRow } from "./clientRows";
+import { buildBrandRows, type BrandRow, type Kind, type LinkRow } from "./clientRows";
 import ui from "./core.module.css";
 
 type Login = { id: string; username: string | null; email: string | null; scope_owner: string | null };
@@ -16,7 +16,7 @@ type Status = "active" | "invited" | "none" | "loose";
 
 const copyText = (t: string) => { navigator.clipboard.writeText(t).catch(() => {}); };
 
-// Core List as one directory: a row per owner with their brands and stores and ONE login action. Renaming and
+// Core List as one directory: a row per BRAND (A to Z) with its client, their usernames and stores. Renaming and
 // removing live behind "Edit" so the list stays calm. "Add new client" creates and connects everything in one step.
 export default function ClientTable({ clientId, owners, brands, stores, links, onRename, onDelete, onChanged }: {
   clientId: string; owners: string[]; brands: string[]; stores: string[]; links: LinkRow[];
@@ -25,7 +25,7 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
   onChanged: () => void;
 }) {
   const [filter, setFilter] = useState<Status | "all">("all");
-  const [open, setOpen] = useState<string | null>(null); // owner whose row is being edited
+  const [open, setOpen] = useState<string | null>(null); // key of the row being edited
   const [supabase] = useState(() => createClient());
   const [logins, setLogins] = useState<Login[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
@@ -144,11 +144,11 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
   }
 
   const statusOf = (owner: string): Status => (!owner ? "loose" : loginsOf(owner).length ? "active" : pendingOf(owner) ? "invited" : "none");
-  const all = buildClientRows(owners, brands, stores, links, q);
-  const count = (f: Status | "all") => (f === "all" ? all.filter((g) => g.owner).length : all.filter((g) => statusOf(g.owner) === f).length);
-  const groups = filter === "all" ? all : all.filter((g) => statusOf(g.owner) === filter);
-  const filters: [Status | "all", string][] = [["all", "All clients"], ["none", "No login"], ["invited", "Invited"], ["active", "Has login"], ["loose", "Not connected"]];
-  const openForm = (mode: Mode, owner = "") => { setFormErr(""); setForm({ mode, owner, brand: "", store: "", username: "", invite: true }); };
+  const all = buildBrandRows(owners, brands, stores, links, q);
+  const count = (f: Status | "all") => (f === "all" ? all.length : all.filter((r) => statusOf(r.owner) === f).length);
+  const rows: BrandRow[] = filter === "all" ? all : all.filter((r) => statusOf(r.owner) === filter);
+  const filters: [Status | "all", string][] = [["all", "All brands"], ["none", "No login"], ["invited", "Invited"], ["active", "Has login"], ["loose", "Not connected"]];
+  const openForm = (mode: Mode, owner = "", brand = "") => { setFormErr(""); setForm({ mode, owner, brand, store: "", username: "", invite: true }); };
   const name = (kind: Kind, value: string) => (
     <NameCell value={value} onRename={(next) => onRename(kind, value, next)}
       onDelete={async () => { if (confirm(`Remove ${kind} "${value}" from the Core List?`)) await onDelete(kind, value); }} />
@@ -162,7 +162,7 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
   return (
     <div className="panel">
       <div className={ui.toolbar}>
-        <input className={ui.search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search owner, brand or store" aria-label="Search owner, brand or store" />
+        <input className={ui.search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search brand, client or store" aria-label="Search brand, client or store" />
         <div className={ui.toolbarActions}>
           <button type="button" className="btn-gold" onClick={() => openForm("client")}>+ Add new client</button>
         </div>
@@ -176,19 +176,21 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
       </div>
       {msg && <div role="status" className={msg.startsWith("✓") ? ui.ok : ui.err}>{msg}</div>}
 
-      <div className={ui.head} aria-hidden="true"><span>Client</span><span>Username</span><span>Brand</span><span>Store</span><span /></div>
+      <div className={ui.head} aria-hidden="true"><span>Brand</span><span>Client</span><span>Username</span><span>Store</span><span /></div>
       <ul className={ui.list}>
-        {groups.map((g) => {
-          const status = statusOf(g.owner);
-          const editing = open === g.owner;
-          const mine = g.owner ? loginsOf(g.owner) : [];
-          const waiting = g.owner ? pendingAll(g.owner) : [];
+        {rows.map((r) => {
+          const status = statusOf(r.owner);
+          const editing = open === r.key;
+          const mine = r.owner ? loginsOf(r.owner) : [];
+          const waiting = r.owner ? pendingAll(r.owner) : [];
           return (
-            <li key={g.owner || "_loose"} className={editing ? `${ui.row} ${ui.rowOpen}` : ui.row}>
+            <li key={r.key} className={editing ? `${ui.row} ${ui.rowOpen}` : ui.row}>
+              <div className={ui.main}>{r.brand || <span className={ui.store}>No brand</span>}</div>
+
               <div className={ui.who}>
-                <div className={ui.owner}>{g.owner || "Not connected"}</div>
+                <div className={ui.owner}>{r.owner || "Not connected"}</div>
                 <div className={ui.status} data-status={now ? status : "loading"}>
-                  {!g.owner ? "No owner yet" : !now ? "Checking login…" : status === "active" ? "Can sign in" : status === "invited" ? "Invited, not signed up" : "No login"}
+                  {!r.owner ? "No client yet" : !now ? "Checking login…" : status === "active" ? "Can sign in" : status === "invited" ? "Invited, not signed up" : "No login"}
                 </div>
               </div>
 
@@ -202,28 +204,27 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
                 {!mine.length && !waiting.length && <li className={ui.store}>—</li>}
               </ul>
 
-              <ul className={ui.shops}>
-                {g.rows.filter((r) => r.brand || r.store).map((r) => (
-                  <li key={`${r.brand}|${r.store}`}>
-                    <span className={ui.brand}>{r.brand || "No brand"}</span>
-                    <span className={ui.store}>{r.store || "No store yet"}</span>
-                  </li>
-                ))}
-                {!g.rows.some((r) => r.brand || r.store) && <li><span className={ui.store}>No brand or store yet</span></li>}
+              <ul className={ui.users}>
+                {r.stores.map((x) => <li key={x} className={ui.store}>{x}</li>)}
+                {!r.stores.length && <li className={ui.store}>No store yet</li>}
               </ul>
 
               <div className={ui.actions}>
-                {g.owner && now > 0 && (
-                  <button type="button" className={ui.primary} disabled={busy === g.owner} onClick={() => invite(g.owner)}>
-                    {busy === g.owner ? "Creating…" : copied === g.owner ? "✓ Link copied" : "Invite"}
+                {r.owner && now > 0 && (
+                  <button type="button" className={ui.primary} disabled={busy === r.owner} onClick={() => invite(r.owner)}>
+                    {busy === r.owner ? "Creating…" : copied === r.owner ? "✓ Link copied" : "Invite"}
                   </button>
                 )}
-                <button type="button" className={ui.ghost} aria-expanded={editing} onClick={() => setOpen(editing ? null : g.owner)}>{editing ? "Done" : "Edit"}</button>
+                <button type="button" className={ui.ghost} aria-expanded={editing} onClick={() => setOpen(editing ? null : r.key)}>{editing ? "Done" : "Edit"}</button>
               </div>
 
               {editing && (
                 <div className={ui.editor}>
-                  <section>{g.owner && name("owner", g.owner)}</section>
+                  <section>
+                    {r.brand && name("brand", r.brand)}
+                    {r.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("brand", r.owner)}>+ Add brand</button>}
+                  </section>
+                  <section>{r.owner && name("owner", r.owner)}</section>
                   <section>
                     {mine.map((l) => (
                       <div key={l.id} className={ui.login}>
@@ -238,22 +239,18 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
                         <button type="button" className={ui.x} title="Cancel this invite" onClick={() => revoke(i)}>×</button>
                       </div>
                     ))}
-                    {g.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("user", g.owner)}>+ Add username</button>}
+                    {r.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("user", r.owner)}>+ Add username</button>}
                   </section>
                   <section>
-                    {Array.from(new Set(g.rows.map((r) => r.brand).filter(Boolean))).map((b) => <div key={b}>{name("brand", b)}</div>)}
-                    {g.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("brand", g.owner)}>+ Add brand</button>}
-                  </section>
-                  <section>
-                    {g.rows.filter((r) => r.store).map((r) => <div key={r.store}>{name("store", r.store)}</div>)}
-                    {g.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("store", g.owner)}>+ Add store</button>}
+                    {r.stores.map((x) => <div key={x}>{name("store", x)}</div>)}
+                    {r.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("store", r.owner, r.brand)}>+ Add store</button>}
                   </section>
                 </div>
               )}
             </li>
           );
         })}
-        {!groups.length && <li className={ui.empty}>Nothing here. Change the filter or the search, or add a new client.</li>}
+        {!rows.length && <li className={ui.empty}>Nothing here. Change the filter or the search, or add a new client.</li>}
       </ul>
 
       {form && createPortal(

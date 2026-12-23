@@ -13,27 +13,25 @@
 .ok, .err { margin-top: 12px; font-size: 13px; color: #86efac; }
 .err { color: #ff9a9a; }
 
-.list, .shops { list-style: none; margin: 0; padding: 0; }
+.list { list-style: none; margin: 0; padding: 0; }
 /* header, rows and the edit drawer share one column grid, so every "+ Add" sits under its own column */
-.head, .row, .editor { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(170px, 1.2fr) minmax(130px, 1fr) minmax(160px, 1.3fr) 190px; column-gap: 20px; }
+.head, .row, .editor { display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(130px, 1fr) minmax(170px, 1.2fr) minmax(160px, 1.3fr) 190px; column-gap: 20px; }
 .head { padding: 14px 8px 8px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
 .row { row-gap: 8px; align-items: start; padding: 14px 8px; border-bottom: 1px solid var(--line); }
 .row:hover, .rowOpen { background: rgba(255,255,255,.025); }
 
 .who { min-width: 0; }
-.owner { font-size: 15px; font-weight: 700; color: #fff; }
+.owner { font-size: 14px; color: var(--text); }
 .status { margin-top: 3px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: currentColor; }
 .status[data-status="active"] { color: #4ade80; }
 .status[data-status="invited"] { color: #fbbf24; }
 .status[data-status="none"], .status[data-status="loading"], .status[data-status="loose"] { color: var(--muted); }
 
-.shops { grid-column: span 2; }
-.shops li { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(160px, 1.3fr); column-gap: 20px; padding: 2px 0; font-size: 13.5px; }
 .users { list-style: none; margin: 0; padding: 0; font-size: 13px; overflow-wrap: anywhere; }
 .users li { padding: 2px 0; }
 .waiting { color: #fbbf24; }
-.brand { color: var(--text); overflow-wrap: anywhere; }
+.main { font-size: 15px; font-weight: 700; color: #fff; min-width: 0; overflow-wrap: anywhere; }
 .store { color: var(--muted); overflow-wrap: anywhere; }
 
 .actions { display: flex; gap: 8px; justify-content: flex-end; }
@@ -57,6 +55,5 @@
 @media (max-width: 960px) {
   .head { display: none; }
   .row, .editor { grid-template-columns: 1fr; row-gap: 12px; }
-  .shops { grid-column: auto; }
   .actions { justify-content: flex-start; }
 }

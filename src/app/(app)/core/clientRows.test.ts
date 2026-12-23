@@ -1,25 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { buildClientRows } from "./clientRows";
+import { buildBrandRows } from "./clientRows";
 
-describe("buildClientRows", () => {
+describe("buildBrandRows", () => {
   const links = [
     { owner: "Irwan", brand: "Arta", store_name: null },
     { owner: "Irwan", brand: "Arta", store_name: "akstronik" },
-    { owner: "Irwan", brand: "Jaya", store_name: "angkasa" },
+    { owner: "Irwan", brand: "jaya", store_name: "angkasa" },
     { owner: "Lusi", brand: "Amiado", store_name: null },
   ];
-  const g = buildClientRows(["Irwan", "Lusi", "Afuk"], ["Arta", "Jaya", "Amiado", "Loose"], ["akstronik", "angkasa", "orphan"], links);
+  const rows = buildBrandRows(["Irwan", "Lusi", "Afuk"], ["Arta", "jaya", "Amiado", "Loose"], ["akstronik", "angkasa", "orphan"], links);
 
-  it("groups stores under their owner, A to Z, not-connected last", () => {
-    expect(g.map((x) => x.owner)).toEqual(["Afuk", "Irwan", "Lusi", ""]);
-    expect(g[1].rows).toEqual([{ brand: "Arta", store: "akstronik" }, { brand: "Jaya", store: "angkasa" }]);
+  it("has one row per brand, A to Z by brand (not by owner)", () => {
+    expect(rows.filter((r) => r.brand).map((r) => [r.brand, r.owner])).toEqual([["Amiado", "Lusi"], ["Arta", "Irwan"], ["jaya", "Irwan"], ["Loose", ""]]);
+    expect(rows[1].stores).toEqual(["akstronik"]);
   });
-  it("keeps brands without a store, owners without anything, and unconnected names", () => {
-    expect(g[0].rows).toEqual([{ brand: "", store: "" }]);
-    expect(g[2].rows).toEqual([{ brand: "Amiado", store: "" }]);
-    expect(g[3].rows).toEqual([{ brand: "", store: "orphan" }, { brand: "Loose", store: "" }]);
+  it("puts owners and stores without a brand at the end", () => {
+    expect(rows.slice(4).map((r) => r.key)).toEqual(["s:orphan", "o:Afuk"]);
   });
-  it("searches owner, brand and store", () => {
-    expect(buildClientRows([], [], [], links, "angkasa").map((x) => x.rows.length)).toEqual([1]);
+  it("searches brand, owner and store", () => {
+    expect(buildBrandRows([], [], [], links, "angkasa").map((r) => r.brand)).toEqual(["jaya"]);
+    expect(buildBrandRows([], [], [], links, "irwan").map((r) => r.brand)).toEqual(["Arta", "jaya"]);
   });
 });
