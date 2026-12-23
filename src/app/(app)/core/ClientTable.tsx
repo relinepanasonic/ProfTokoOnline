@@ -18,12 +18,11 @@ const copyText = (t: string) => { navigator.clipboard.writeText(t).catch(() => {
 
 // Core List as one directory: a row per owner with their brands and stores and ONE login action. Renaming and
 // removing live behind "Edit" so the list stays calm. "Add new client" creates and connects everything in one step.
-export default function ClientTable({ clientId, owners, brands, stores, links, onRename, onDelete, onChanged, extraAction }: {
+export default function ClientTable({ clientId, owners, brands, stores, links, onRename, onDelete, onChanged }: {
   clientId: string; owners: string[]; brands: string[]; stores: string[]; links: LinkRow[];
   onRename: (kind: Kind, oldName: string, newName: string) => Promise<boolean>;
   onDelete: (kind: Kind, name: string) => Promise<void>;
   onChanged: () => void;
-  extraAction?: React.ReactNode;
 }) {
   const [filter, setFilter] = useState<Status | "all">("all");
   const [open, setOpen] = useState<string | null>(null); // owner whose row is being edited
@@ -165,7 +164,6 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
       <div className={ui.toolbar}>
         <input className={ui.search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search owner, brand or store" aria-label="Search owner, brand or store" />
         <div className={ui.toolbarActions}>
-          {extraAction}
           <button type="button" className="btn-gold" onClick={() => openForm("client")}>+ Add new client</button>
         </div>
       </div>

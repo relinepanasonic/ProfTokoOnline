@@ -3,7 +3,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import ClientTable from "./ClientTable";
-import ui from "./core.module.css";
 import type { Kind } from "./clientRows";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +16,6 @@ export default function CoreListPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [msg, setMsg] = useState("");
-  const [syncing, setSyncing] = useState(false);
-  const [isSuperadmin, setIsSuperadmin] = useState(false);
 
   const reload = useCallback(async (cid: string) => {
     if (!cid) { setItems([]); setLinks([]); return; }
@@ -34,9 +31,8 @@ export default function CoreListPage() {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const { data: p } = await supabase.from("profiles").select("role,client_id").eq("id", user.id).single();
+      const { data: p } = await supabase.from("profiles").select("client_id").eq("id", user.id).single();
       const prof = p as { role?: string; client_id?: string | null } | null;
-      setIsSuperadmin(prof?.role === "superadmin");
       // client_admin is tied to one real tenant — use THEIR OWN client_id,
       // not "whichever client was created first" (which only happened to be
       // correct here because Prof Toko Online is the first-created client;
@@ -108,22 +104,7 @@ export default function CoreListPage() {
     return true;
   }
 
-  async function syncFromUploads() {
-    setSyncing(true); setMsg("");
-    try {
-      const res = await fetch("/api/core/sync", { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) setMsg("✗ " + (json.error || res.statusText));
-      else { setMsg(json.added ? `✓ Added ${json.added} store(s) from uploads.` : "✓ Nothing to add — every uploaded store is already listed."); reload(clientId); }
-    } catch (e) { setMsg("✗ " + String(e)); }
-    finally { setSyncing(false); }
-  }
-
   const isOk = msg.startsWith("✓");
-
-  const syncButton = isSuperadmin && (
-    <button type="button" className={ui.ghost} onClick={syncFromUploads} disabled={syncing}>{syncing ? "Syncing…" : "Sync from uploads"}</button>
-  );
 
   return (
     <>
@@ -139,7 +120,7 @@ export default function CoreListPage() {
       <ClientTable
         clientId={clientId}
         owners={owners.map((o) => o.value)} brands={brands.map((b) => b.value)} stores={stores.map((x) => x.value)} links={links}
-        onRename={renameItem} onDelete={delName} onChanged={() => reload(clientId)} extraAction={syncButton}
+        onRename={renameItem} onDelete={delName} onChanged={() => reload(clientId)}
       />
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 320px))", gap: 16, alignItems: "start", marginTop: 16 }}>
