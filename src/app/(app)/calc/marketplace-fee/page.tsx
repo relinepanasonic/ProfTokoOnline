@@ -5,6 +5,8 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { FEE_SOURCE_CLIENT_ID } from "@/lib/feeSource";
 
+import { ProgramRates } from "./ProgramRates";
+
 export const dynamic = "force-dynamic";
 
 const MONTH_LIST = [
@@ -225,6 +227,8 @@ export default function MarketFeePage() {
         <Link href="/calc" className="mode-tab">Massive Calculator</Link>
         <span className="mode-tab on">Marketplace Fee</span>
       </div>
+
+      <ProgramRates canEdit={canEdit} myName={myName} />
 
       <div className="panel">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 4 }}>

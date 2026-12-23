@@ -10,14 +10,13 @@ export const maxDuration = 60;
 
 // Header names for the "Massive Calculator" bulk-upload sheet — matched by
 // name (not fixed position), same convention as /api/marketfee/import.
-// Owner and Store are NOT columns: the admin picks them once in the upload dialog and they apply to every row.
+// Owner, Store and shop type are NOT columns: the rows go into one price record, and the fees are chosen in the app.
 const HEADER_MAP: { header: string; field: string; kind: "text" | "num" }[] = [
   { header: "Item Product",   field: "item_name",       kind: "text" },
   { header: "Category",       field: "category",        kind: "text" },
   { header: "Sub Category",   field: "sub_category",     kind: "text" },
   { header: "Jenis Product",  field: "jenis_product",    kind: "text" },
   { header: "Platform",       field: "platform",         kind: "text" },
-  { header: "Jenis Toko",     field: "jenis_toko",       kind: "text" },
   { header: "Modal Produk",   field: "modal_produk_rp",  kind: "num" },
   { header: "Harga Jual",     field: "harga_jual_rp",    kind: "num" },
   { header: "Berat (Kg)",     field: "weight_kg",        kind: "num" },
@@ -52,24 +51,17 @@ export async function POST(req: NextRequest) {
   if (!profile || !["superadmin", "client_admin", "branch_manager"].includes(profile.role)) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  const isOwnerLogin = profile.role === "branch_manager";
 
   const form = await req.formData();
   const file = form.get("file") as File | null;
   if (!file) return NextResponse.json({ error: "NO_FILE" }, { status: 400 });
 
+  // Read and write as the signed-in user: row-level security decides which record they may add to,
+  // and the history shows who uploaded.
+  const recordId = String(form.get("record_id") ?? "");
+  const { data: record } = await supabase.from("price_records").select("id,client_id,platform,jenis_toko").eq("id", recordId).maybeSingle();
+  if (!record) return NextResponse.json({ error: "Open a price record first." }, { status: 400 });
   const admin = createAdminClient();
-  const { data: cs } = await admin.from("clients").select("id").order("created_at").limit(1);
-  const clientId = profile.client_id || (cs as { id: string }[] | null)?.[0]?.id;
-  if (!clientId) return NextResponse.json({ error: "NO_CLIENT" }, { status: 400 });
-
-  // The client (Owner + Store) comes from the dialog, not from the file. An Owner login is locked to its own scope.
-  const owner = isOwnerLogin ? String(profile.scope_owner || "") : String(form.get("owner") ?? "").trim();
-  const store = String(form.get("store_name") ?? "").trim();
-  if (!owner || !store) return NextResponse.json({ error: "Pick the Owner and Store first." }, { status: 400 });
-  const { data: link } = await admin.from("store_links").select("store_name")
-    .eq("client_id", clientId).eq("owner", owner).eq("store_name", store).limit(1);
-  if (!link || link.length === 0) return NextResponse.json({ error: "That store does not belong to that owner." }, { status: 400 });
 
   // The fee table, to spell each fee column exactly as the calculator reads it and to flag rows with no fee match.
   const feeRows: Record<string, string>[] = [];
@@ -95,15 +87,14 @@ export async function POST(req: NextRequest) {
     // The template's row 2 is a "[Sample] …" example: never imported. Rows without a product name are skipped too.
     .filter((r) => { const n = String(r[colIdx("Item Product")] ?? "").trim(); return n && !/^\[sample\]/i.test(n); })
     .map((r) => {
-      const row: Record<string, unknown> = { client_id: clientId };
+      const row: Record<string, unknown> = { client_id: record.client_id, record_id: record.id };
       for (const h of HEADER_MAP) {
         const idx = colIdx(h.header);
         const raw = idx === -1 ? "" : r[idx];
         row[h.field] = h.kind === "text" ? String(raw ?? "").trim() : parseNum(raw);
       }
-      // Owner + Store of every row = the dialog's choice (an Owner login is hard-locked to its own scope above).
-      row.owner = owner;
-      row.store_name = store;
+      row.jenis_toko = record.jenis_toko ?? "";
+      if (record.platform) row.platform = record.platform;
       matcher.fix(row);
       return row;
     });
@@ -114,7 +105,7 @@ export async function POST(req: NextRequest) {
   let imported = 0;
   for (let i = 0; i < mapped.length; i += CHUNK) {
     const slice = mapped.slice(i, i + CHUNK);
-    const { error } = await admin.from("price_calc_items").insert(slice);
+    const { error } = await supabase.from("price_calc_items").insert(slice);
     if (error) return NextResponse.json({ error: error.message, imported }, { status: 500 });
     imported += slice.length;
   }

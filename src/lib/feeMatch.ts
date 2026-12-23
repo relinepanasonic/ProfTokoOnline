@@ -9,15 +9,17 @@ const norm = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ").toLower
 export function makeFeeMatcher(fees: Fee[]) {
   const canon = new Map<string, Map<string, string>>(FIELDS.map((f) => [f, new Map()]));
   const combos = new Set<string>();
+  const anyToko = new Set<string>(); // the same without the shop type, for rows that do not have one yet
   for (const r of fees) {
     for (const f of FIELDS) { const v = String(r[f] ?? "").trim(); if (v) canon.get(f)!.set(norm(v), v); }
     combos.add(FIELDS.map((f) => norm(r[f])).join("\u0001"));
+    anyToko.add(FIELDS.map((f) => (f === "jenis_toko" ? "" : norm(r[f]))).join("\u0001"));
   }
   return {
     /** Rewrites the five fee fields of `row` to the table's own spelling where they match. */
     fix(row: Record<string, unknown>) {
       for (const f of FIELDS) { const c = canon.get(f)!.get(norm(row[f])); if (c) row[f] = c; }
     },
-    has(row: Record<string, unknown>) { return combos.has(FIELDS.map((f) => norm(row[f])).join("\u0001")); },
+    has(row: Record<string, unknown>) { return (norm(row.jenis_toko) ? combos : anyToko).has(FIELDS.map((f) => norm(row[f])).join("\u0001")); },
   };
 }

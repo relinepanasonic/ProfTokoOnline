@@ -1,0 +1,45 @@
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.head h3 { margin: 0; }
+.filters { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); min-width: 200px; }
+.field select, .field input, .pct { background: rgba(10,22,40,.6); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; color: var(--text); font-size: 13.5px; font-family: inherit; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.note { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; line-height: 1.6; }
+.error { color: #f87171; font-size: 12.5px; margin-right: auto; }
+
+.records, .logs { list-style: none; margin: 0; padding: 0; }
+.records li { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); }
+.recordLink { flex: 1; display: grid; grid-template-columns: 120px 1.2fr 1.4fr 1.4fr; gap: 16px; align-items: center; padding: 12px 8px; color: var(--text); text-decoration: none; font-size: 13.5px; border-radius: 8px; }
+.recordLink:hover { background: rgba(201,162,39,.08); }
+.recordLink span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.recordLink small, .toggle small, .logs small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.counted { color: var(--gold); }
+.pending { color: #fbbf24; }
+.recordActions { display: flex; align-items: center; gap: 8px; }
+
+.overlay { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 20px 14px; background: rgba(2,6,16,.82); backdrop-filter: blur(4px); }
+.dialog { width: min(96vw, 560px); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--card, #0d1a36); border: 1px solid var(--card-border, rgba(201,162,39,.2)); border-radius: 18px; box-shadow: 0 30px 80px rgba(0,0,0,.7); }
+.dialogHead { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 10px; }
+.dialogHead h3 { margin: 0; }
+.dialogBody { padding: 0 22px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.dialogFoot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px 16px; border-top: 1px solid var(--line); }
+.close { background: none; border: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; }
+
+.toggle { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
+.toggle span { display: flex; flex-direction: column; }
+.toggle input[type="checkbox"] { appearance: none; width: 40px; height: 22px; border-radius: 999px; background: rgba(255,255,255,.14); position: relative; flex: none; cursor: pointer; transition: background .15s; }
+.toggle input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.toggle input[type="checkbox"]:checked { background: var(--gold); }
+.toggle input[type="checkbox"]:checked::after { transform: translateX(18px); }
+.toggle input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pct { width: 80px; text-align: right; }
+
+.logs li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+
+.summary { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 12.5px; }
+.back { color: var(--muted); font-size: 12.5px; text-decoration: none; display: inline-block; margin-bottom: 6px; }
+
+@media (max-width: 760px) {
+  .records li { flex-direction: column; align-items: stretch; padding-bottom: 8px; }
+  .recordLink { grid-template-columns: 1fr 1fr; }
+}
