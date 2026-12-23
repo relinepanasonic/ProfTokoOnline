@@ -1,4 +1,4 @@
--- PROPOSED, NOT APPLIED. Run only after the owner approves.
+-- APPLIED to the live database on 23 Dec 2026, approved by the owner.
 -- Sources, read 23 Dec 2026:
 --   Shopee  https://seller.shopee.co.id/edu/article/27684 (Gratis Ongkir XTRA), /3489 (fee summary)
 --   TikTok  https://seller-id.tokopedia.com/university/essay?knowledge_id=6385751723132688 (Komisi Dinamis)
