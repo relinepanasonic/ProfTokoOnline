@@ -56,7 +56,7 @@ export function FeeForm({ fees, programs, platform: p0, jenisToko: j0, settings,
         <button className="btn-ghost" onClick={onClose} disabled={busy}>Not now</button>
         <button className="btn-gold" disabled={busy || !platform || !toko} onClick={save}>{busy ? "Counting…" : "Save and count"}</button>
       </>}>
-      <p className={s.note}>Admin fee, order processing, Mall fee and tax are always counted. Switch on the programs this store has joined.</p>
+      <p className={s.note}>Admin fee, order processing, Mall fee, TikTok dynamic commission and tax are always counted. Switch on the programs this store has joined.</p>
       <div className={s.two}>
         <label className={s.field}>Marketplace
           <select value={platform} onChange={(e) => { setPlatform(e.target.value); setToko(""); setOn({}); }}>

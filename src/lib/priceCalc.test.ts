@@ -20,6 +20,14 @@ describe("computeBiaya", () => {
     expect(r.lines.find((l) => l.key === "gratis_ongkir")!.rp).toBe(40000);
     expect(r.lines.find((l) => l.key === "promo_xtra")!.rp).toBe(60000);
   });
+  it("always charges TikTok's dynamic commission", () => {
+    const r = computeBiaya(item, { ...fee, platform: "Tiktok Tokped" }, { on: {} }, {});
+    expect(r.lines.find((l) => l.key === "komisi_dinamis")!.rp).toBe(8000);
+  });
+  it("charges 2% for Live XTRA with Promo XTRA on", () => {
+    const r = computeBiaya(item, fee, { on: { live_xtra: true, promo_xtra: true } }, { live_xtra: { label: "Live", pct: 3, cap_rp: 20000, flat_rp: null } });
+    expect(r.lines.find((l) => l.key === "live_xtra")!.rp).toBe(2000);
+  });
   it("uses platform program rates and affiliate, and flags a rate nobody filled", () => {
     const r = computeBiaya(item, fee, { on: { live_xtra: true, hemat_kirim: true }, affiliate_pct: 5 },
       { live_xtra: { label: "Live", pct: 3, cap_rp: 2000, flat_rp: null }, hemat_kirim: { label: "H", pct: null, cap_rp: null, flat_rp: null } });

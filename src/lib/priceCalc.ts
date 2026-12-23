@@ -33,13 +33,12 @@ export const OPTIONS: Record<string, Option[]> = {
     { key: "spaylater_3", label: "SPayLater XTRA (3 months)", from: "table" },
     { key: "spaylater_6", label: "SPayLater XTRA (6 months)", from: "table" },
     { key: "live_xtra", label: "Live XTRA", from: "program" },
+    { key: "video_xtra", label: "Video XTRA", from: "program" },
     { key: "hemat_kirim", label: "Hemat Biaya Kirim", from: "program" },
     { key: "preorder", label: "Pre-order", from: "program" },
   ],
   "Tiktok Tokped": [
-    { key: "gratis_ongkir", label: "Gratis Ongkir XTRA", from: "table" },
     { key: "promo_xtra", label: "Promo / Voucher XTRA", from: "table" },
-    { key: "komisi_dinamis", label: "Komisi Dinamis", from: "program" },
     { key: "growth_xtra", label: "Growth XTRA", from: "program" },
     { key: "preorder", label: "Pre-order", from: "program" },
     { key: "logistics", label: "Biaya Layanan Logistik", from: "program" },
@@ -71,6 +70,13 @@ export function computeBiaya(item: CalcItem, fee: Fee, settings: Settings, progr
     spaylater_3: [fee.spaylater_xtra_3mo_pct, 0],
     spaylater_6: [fee.spaylater_xtra_6mo_pct, 0],
   };
+  // TikTok's dynamic commission is charged to every seller. Its per-category rates sit in the table's "gratis ongkir" columns.
+  if (fee.platform === "Tiktok Tokped") {
+    const [pct, cap] = table.gratis_ongkir;
+    lines.push({ key: "komisi_dinamis", label: "Komisi Dinamis", rp: capped((n(pct) / 100) * hj, cap) });
+  }
+  // Shopee: Live / Video XTRA cost 2% instead of 3% for sellers in Promo XTRA or XTRA+.
+  const inPromo = settings.on.promo_xtra || settings.on.promo_xtra_plus;
   for (const o of OPTIONS[fee.platform] ?? []) {
     if (!settings.on[o.key]) continue;
     if (o.from === "table") {
@@ -79,7 +85,8 @@ export function computeBiaya(item: CalcItem, fee: Fee, settings: Settings, progr
     } else {
       const p = programs[o.key];
       const missing = !p || (p.pct == null && p.flat_rp == null);
-      lines.push({ key: o.key, label: o.label, rp: missing ? 0 : capped((n(p.pct) / 100) * hj, p.cap_rp) + n(p.flat_rp), missing });
+      const pct = inPromo && (o.key === "live_xtra" || o.key === "video_xtra") ? Math.min(n(p?.pct), 2) : n(p?.pct);
+      lines.push({ key: o.key, label: o.label, rp: missing ? 0 : capped((pct / 100) * hj, p.cap_rp) + n(p.flat_rp), missing });
     }
   }
   if (n(settings.affiliate_pct) > 0) lines.push({ key: "affiliate", label: `Komisi afiliasi ${settings.affiliate_pct}%`, rp: (n(settings.affiliate_pct) / 100) * hj });
