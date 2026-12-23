@@ -75,7 +75,7 @@ export async function PATCH(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
 
   const b = await req.json();
-  const { id, display_name, role, scope_city, scope_store, password, contacted } = b;
+  const { id, display_name, role, scope_city, scope_store, password, contacted, username } = b;
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
   const admin = createAdminClient();
@@ -96,6 +96,13 @@ export async function PATCH(req: NextRequest) {
 
   const patch: Record<string, unknown> = {};
   if (display_name !== undefined) patch.display_name = display_name;
+  if (username !== undefined) {
+    const name = String(username).trim();
+    // "@" would be read as an e-mail on the login page.
+    if (!name || name.length > 60 || name.includes("@"))
+      return NextResponse.json({ error: "Username can't be empty, contain @, or be longer than 60 characters" }, { status: 400 });
+    patch.username = name;
+  }
   if (role !== undefined) {
     patch.role = role;
     patch.scope_city = role === "branch_manager" ? scope_city || null : null;
@@ -109,7 +116,7 @@ export async function PATCH(req: NextRequest) {
   }
   if (Object.keys(patch).length) {
     const { error } = await admin.from("profiles").update(patch).eq("id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ error: error.code === "23505" ? "That username is already taken" : error.message }, { status: 400 });
   }
   if (password) {
     const { error } = await admin.auth.admin.updateUserById(id, { password });

@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Dropdown from "@/components/Dropdown";
-import ReportGroups from "./ReportGroups";
+import OwnerList from "./OwnerList";
 
 export const dynamic = "force-dynamic";
 
@@ -162,7 +162,7 @@ export default function CoreListPage() {
         </button>}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "0.8fr 1fr 1fr 1.1fr 0.8fr", gap: 16, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "0.7fr 1.5fr 1fr 1.1fr 0.7fr", gap: 16, alignItems: "start" }}>
 
         {/* City */}
         <Card icon="🏙️" title="City" count={cities.length}>
@@ -172,7 +172,9 @@ export default function CoreListPage() {
 
         {/* Owner */}
         <Card icon="👤" title="Owner" count={owners.length}>
-          <NameList items={owners} onDel={(id, val) => delItem(id, "owner", val)} onRename={(val, next) => renameItem("owner", val, next)} />
+          {isAdmin
+            ? <OwnerList owners={owners} clientId={clientId} onDel={(id, val) => delItem(id, "owner", val)} onRename={(val, next) => renameItem("owner", val, next)} />
+            : <NameList items={owners} onDel={(id, val) => delItem(id, "owner", val)} onRename={(val, next) => renameItem("owner", val, next)} />}
           <SimpleAdd placeholder="Owner name" onAdd={addOwner} />
         </Card>
 
@@ -202,7 +204,6 @@ export default function CoreListPage() {
 
       </div>
 
-      {isAdmin && <ReportGroups clientId={clientId} owners={owners.map((o) => o.value)} />}
     </>
   );
 }

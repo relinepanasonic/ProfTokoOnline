@@ -5,6 +5,7 @@ import { useEffect, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import Dropdown from "@/components/Dropdown";
+import LoginEditor from "@/components/LoginEditor";
 
 export const dynamic = "force-dynamic";
 
@@ -354,7 +355,7 @@ export default function UsersPage() {
               return (
               <tr key={r.id}>
                 <td>{r.display_name || "—"}</td>
-                <td style={{ color: "#c9a227", fontFamily: "monospace", fontSize: 12 }}>{r.username || "—"}</td>
+                <td><LoginEditor userId={r.id} username={r.username} onSaved={reload} /></td>
                 <td>
                   <span style={{ padding: "3px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700,
                     background: `${r.is_founder ? "#c9a227" : roleColor[r.role] ?? "#888"}22`, color: r.is_founder ? "#c9a227" : roleColor[r.role] ?? "#888",
