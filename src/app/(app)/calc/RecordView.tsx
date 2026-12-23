@@ -378,7 +378,7 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
         </div>
 
         {!loading && items.length === 0 ? (
-          <EmptyState canEdit={canEdit} onAdd={() => setShowAdd(true)} onTemplate={downloadTemplate} />
+          <EmptyState canEdit={canEdit} onAdd={() => setShowAdd(true)} onTemplate={downloadTemplate} onUpload={() => setShowBulk(true)} />
         ) : (
           <>
             <div style={{ fontSize: 12, color: "var(--muted)", margin: "10px 2px 0" }}>
@@ -461,7 +461,7 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
   );
 }
 
-function EmptyState({ canEdit, onAdd, onTemplate }: { canEdit: boolean; onAdd: () => void; onTemplate: () => void }) {
+function EmptyState({ canEdit, onAdd, onTemplate, onUpload }: { canEdit: boolean; onAdd: () => void; onTemplate: () => void; onUpload: () => void }) {
   return (
     <div style={{ textAlign: "center", padding: "44px 16px 30px", border: "1px dashed rgba(201,162,39,.3)", borderRadius: 14, marginTop: 16 }}>
       <div style={{ fontSize: 34, marginBottom: 6 }}>🧮</div>
@@ -475,6 +475,7 @@ function EmptyState({ canEdit, onAdd, onTemplate }: { canEdit: boolean; onAdd: (
         <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
           <button className="btn-gold calc-btn" onClick={onAdd}>+ Add your first product</button>
           <button className="btn-ghost calc-btn" onClick={onTemplate}>⬇ Download bulk template (Excel)</button>
+          <button className="btn-ghost calc-btn" onClick={onUpload}>⬆ Upload Bulk</button>
         </div>
       )}
     </div>
