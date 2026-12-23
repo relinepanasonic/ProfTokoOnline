@@ -329,7 +329,8 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
           <div style={{ marginTop: 10, fontSize: 13, color: uploadMsg.startsWith("✓") ? "var(--gold)" : "#f87171" }}>{uploadMsg}</div>
         )}
 
-        {record && (
+        {/* nothing to count yet: the fee prompt appears once the record has products */}
+        {record && (counted || items.length > 0) && (
           <div className={ui.summary}>
             {counted ? (
               <>
