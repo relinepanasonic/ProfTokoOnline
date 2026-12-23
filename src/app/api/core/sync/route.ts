@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
+import { planCoreSync, type ExistingLink, type UploadRow } from "@/lib/coreSync";
 
 export const dynamic = "force-dynamic";
 
-// Rebuilds master_data (owner, brand, store kinds) and store_links from
-// existing uploads metadata (NOT from auto-detected sales_rows.brand).
-// Business brand = uploads.meta.brand, owner = uploads.meta.pic_client,
-// store = uploads.meta.store_name. Safe to re-run — clears & rebuilds.
+// Adds to master_data (owner, brand, store) and store_links what the uploads mention and the Core List lacks.
+// Business brand = uploads.meta.brand, owner = uploads.meta.pic_client, store = uploads.meta.store_name.
+// It NEVER deletes (the old "clear and rebuild" read only the first 1000 uploads and wiped half the list).
 export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -25,94 +25,32 @@ export async function POST() {
     { auth: { autoRefreshToken: false, persistSession: false } }
   );
 
-  // Load all uploads — the meta.brand is the business brand the user selected,
-  // meta.pic_client is the owner, meta.store_name is the store.
-  const { data: uploads, error: uploadsErr } = await admin
-    .from("uploads").select("id, client_id, meta");
-  if (uploadsErr || !uploads) {
-    return NextResponse.json({ error: "Failed to read uploads" }, { status: 500 });
-  }
-
-  type UploadMeta = { pic_client?: string; store_name?: string; brand?: string };
-
-  // Aggregate per (client_id, store_name): unique owner + business brand from meta
-  type StoreKey = string; // `${clientId}|||${storeName}`
-  const storeInfo = new Map<StoreKey, { clientId: string; storeName: string; owner: string | null; brand: string | null }>();
-
-  for (const u of uploads as { id: string; client_id: string; meta: UploadMeta | null }[]) {
-    const meta = u.meta || {};
-    const storeName = meta.store_name;
-    if (!storeName) continue;
-    const key: StoreKey = `${u.client_id}|||${storeName}`;
-    if (!storeInfo.has(key)) {
-      storeInfo.set(key, {
-        clientId: u.client_id,
-        storeName,
-        owner: meta.pic_client || null,
-        brand: meta.brand || null,
-      });
-    } else {
-      const info = storeInfo.get(key)!;
-      if (!info.owner && meta.pic_client) info.owner = meta.pic_client;
-      if (!info.brand && meta.brand) info.brand = meta.brand;
+  // Read every row: one request returns at most 1000.
+  async function readAll<T>(table: string, columns: string, order: string): Promise<T[]> {
+    const rows: T[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from(table).select(columns).order(order).order("id").range(from, from + 999);
+      if (error) throw new Error(`${table}: ${error.message}`);
+      rows.push(...(data as unknown as T[]));
+      if (data.length < 1000) return rows;
     }
   }
 
-  const resolved = Array.from(storeInfo.values());
-  const affectedClients = Array.from(new Set(resolved.map((r) => r.clientId)));
+  try {
+    const uploads = await readAll<UploadRow>("uploads", "id, client_id, meta", "created_at");
+    const links = await readAll<ExistingLink>("store_links", "id, client_id, owner, brand, store_name", "id");
+    const plan = planCoreSync(uploads, links);
 
-  // ── rebuild store_links & master_data ──────────────────────────────────
-  const storeLinks: { client_id: string; owner: string | null; brand: string | null; store_name: string | null }[] = [];
-  const masterRows: { client_id: string; kind: string; value: string }[] = [];
-  const brandPairs = new Map<string, Set<string>>(); // clientId → "owner|||brand"
-
-  for (const entry of resolved) {
-    // store-level store_links row
-    storeLinks.push({ client_id: entry.clientId, owner: entry.owner, brand: entry.brand, store_name: entry.storeName });
-
-    // master_data rows
-    if (entry.owner) masterRows.push({ client_id: entry.clientId, kind: "owner", value: entry.owner });
-    if (entry.brand) masterRows.push({ client_id: entry.clientId, kind: "brand", value: entry.brand });
-    masterRows.push({ client_id: entry.clientId, kind: "store", value: entry.storeName });
-
-    // Track unique owner+brand for brand-level store_links
-    if (entry.owner && entry.brand) {
-      if (!brandPairs.has(entry.clientId)) brandPairs.set(entry.clientId, new Set());
-      brandPairs.get(entry.clientId)!.add(`${entry.owner}|||${entry.brand}`);
+    if (plan.links.length) {
+      const { error } = await admin.from("store_links").insert(plan.links);
+      if (error) throw new Error("store_links: " + error.message);
     }
-  }
-
-  // Brand-level store_links (owner → brand, no store yet)
-  for (const [clientId, combos] of brandPairs) {
-    for (const combo of combos) {
-      const [owner, brand] = combo.split("|||");
-      storeLinks.push({ client_id: clientId, owner, brand, store_name: null });
+    if (plan.names.length) {
+      const { error } = await admin.from("master_data").upsert(plan.names, { onConflict: "client_id,kind,value", ignoreDuplicates: true });
+      if (error) throw new Error("master_data: " + error.message);
     }
+    return NextResponse.json({ ok: true, added: plan.links.filter((l) => l.store_name).length });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Sync failed" }, { status: 500 });
   }
-
-  // Delete old data and reinsert
-  for (const clientId of affectedClients) {
-    await admin.from("store_links").delete().eq("client_id", clientId);
-    await admin.from("master_data").delete().eq("client_id", clientId).in("kind", ["owner", "brand", "store"]);
-  }
-  if (storeLinks.length > 0) {
-    const { error: slErr } = await admin.from("store_links").insert(storeLinks);
-    if (slErr) return NextResponse.json({ error: "store_links: " + slErr.message }, { status: 500 });
-  }
-
-  // Deduplicate + upsert master_data rows
-  const mdUniq = new Map<string, { client_id: string; kind: string; value: string }>();
-  for (const row of masterRows) {
-    const key = `${row.client_id}|||${row.kind}|||${row.value}`;
-    if (!mdUniq.has(key)) mdUniq.set(key, row);
-  }
-  if (mdUniq.size > 0) {
-    const { error: mdErr } = await admin.from("master_data").upsert(
-      Array.from(mdUniq.values()),
-      { onConflict: "client_id,kind,value", ignoreDuplicates: true }
-    );
-    if (mdErr) return NextResponse.json({ error: "master_data: " + mdErr.message }, { status: 500 });
-  }
-
-  return NextResponse.json({ ok: true, stores: resolved.length, clients: affectedClients.length });
 }

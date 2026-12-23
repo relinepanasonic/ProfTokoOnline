@@ -196,7 +196,11 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
 
               <ul className={ui.users}>
                 {mine.map((l) => <li key={l.id}>{l.username || l.email}</li>)}
-                {waiting.map((i) => <li key={i.id} className={ui.waiting}>{i.username || "Invite"} (waiting)</li>)}
+                {waiting.map((i) => (
+                  <li key={i.id} className={ui.waiting}>
+                    {i.username || "Invite"} (waiting) <CopyIcon done={copied === i.id} onClick={() => copyLink(i.token, i.id)} />
+                  </li>
+                ))}
                 {!mine.length && !waiting.length && <li className={ui.store}>—</li>}
               </ul>
 
@@ -211,13 +215,10 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
               </ul>
 
               <div className={ui.actions}>
-                {g.owner && now > 0 && status === "none" && (
+                {g.owner && now > 0 && (
                   <button type="button" className={ui.primary} disabled={busy === g.owner} onClick={() => invite(g.owner)}>
                     {busy === g.owner ? "Creating…" : copied === g.owner ? "✓ Link copied" : "Invite"}
                   </button>
-                )}
-                {status === "invited" && waiting[0] && (
-                  <button type="button" className={ui.ghost} onClick={() => copyLink(waiting[0].token, g.owner)}>{copied === g.owner ? "✓ Link copied" : "Copy link"}</button>
                 )}
                 <button type="button" className={ui.ghost} aria-expanded={editing} onClick={() => setOpen(editing ? null : g.owner)}>{editing ? "Done" : "Edit"}</button>
               </div>
@@ -235,7 +236,7 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
                     {waiting.map((i) => (
                       <div key={i.id} className={ui.login}>
                         <span className={ui.waiting}>{i.username || "Invite"} (waiting)</span>
-                        <button type="button" className={ui.link} onClick={() => copyLink(i.token, i.id)}>{copied === i.id ? "✓ Copied" : "Copy link"}</button>
+                        <CopyIcon done={copied === i.id} onClick={() => copyLink(i.token, i.id)} />
                         <button type="button" className={ui.x} title="Cancel this invite" onClick={() => revoke(i)}>×</button>
                       </div>
                     ))}
@@ -310,6 +311,19 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
           </form>
         </div>, document.body)}
     </div>
+  );
+}
+
+/* Small "copy the invite link" icon that sits beside a waiting username. */
+function CopyIcon({ done, onClick }: { done: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={ui.link} title={done ? "Link copied" : "Copy invite link"} aria-label={done ? "Link copied" : "Copy invite link"} onClick={onClick}>
+      {done ? "✓" : (
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" />
+        </svg>
+      )}
+    </button>
   );
 }
 

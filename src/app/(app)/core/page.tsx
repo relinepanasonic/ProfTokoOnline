@@ -114,7 +114,7 @@ export default function CoreListPage() {
       const res = await fetch("/api/core/sync", { method: "POST" });
       const json = await res.json();
       if (!res.ok) setMsg("✗ " + (json.error || res.statusText));
-      else { setMsg(`✓ Synced ${json.stores} stores across ${json.clients} client(s).`); reload(clientId); }
+      else { setMsg(json.added ? `✓ Added ${json.added} store(s) from uploads.` : "✓ Nothing to add — every uploaded store is already listed."); reload(clientId); }
     } catch (e) { setMsg("✗ " + String(e)); }
     finally { setSyncing(false); }
   }
