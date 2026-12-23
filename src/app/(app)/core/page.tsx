@@ -2,8 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
-import Dropdown from "@/components/Dropdown";
-import OwnerList from "./OwnerList";
+import ClientTable from "./ClientTable";
+import type { Kind } from "./clientRows";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,6 @@ export default function CoreListPage() {
   const [msg, setMsg] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [isSuperadmin, setIsSuperadmin] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
 
   const reload = useCallback(async (cid: string) => {
     if (!cid) { setItems([]); setLinks([]); return; }
@@ -37,7 +36,6 @@ export default function CoreListPage() {
       const { data: p } = await supabase.from("profiles").select("role,client_id").eq("id", user.id).single();
       const prof = p as { role?: string; client_id?: string | null } | null;
       setIsSuperadmin(prof?.role === "superadmin");
-      setIsAdmin(prof?.role === "superadmin" || prof?.role === "client_admin");
       // client_admin is tied to one real tenant — use THEIR OWN client_id,
       // not "whichever client was created first" (which only happened to be
       // correct here because Prof Toko Online is the first-created client;
@@ -60,9 +58,6 @@ export default function CoreListPage() {
   const stores    = items.filter((i) => i.kind === "store");
   const platforms = items.filter((i) => i.kind === "platform");
 
-  const ownerOfBrand = (brand: string) => links.find((l) => l.brand === brand && !l.store_name)?.owner || null;
-  const brandOfStore = (store: string) => links.find((l) => l.store_name === store)?.brand || null;
-
   async function insertMD(row: Record<string, unknown>): Promise<boolean> {
     if (!clientId) { setMsg("Workspace not ready — refresh"); return false; }
     setMsg("");
@@ -74,31 +69,20 @@ export default function CoreListPage() {
   async function addCity(city: string, pic: string) {
     if (await insertMD({ kind: "city", value: city, pic: pic || null })) reload(clientId);
   }
-  async function addOwner(name: string) {
-    if (await insertMD({ kind: "owner", value: name })) reload(clientId);
-  }
-  async function addBrand(brand: string, owner: string) {
-    const ok = await insertMD({ kind: "brand", value: brand });
-    if (!ok) return;
-    if (owner) await supabase.from("store_links").insert({ client_id: clientId, owner, brand, store_name: null });
-    reload(clientId);
-  }
-  async function addStore(storeName: string, brand: string) {
-    const owner = ownerOfBrand(brand) || null;
-    const ok = await insertMD({ kind: "store", value: storeName });
-    if (!ok) return;
-    if (brand) await supabase.from("store_links").insert({ client_id: clientId, owner, brand, store_name: storeName });
-    reload(clientId);
-  }
   async function addPlatform(value: string) {
     if (await insertMD({ kind: "platform", value })) reload(clientId);
   }
 
-  async function delItem(id: string, kind: string, value: string) {
-    if (kind === "owner") await supabase.from("store_links").delete().eq("client_id", clientId).eq("owner", value);
-    if (kind === "brand") await supabase.from("store_links").delete().eq("client_id", clientId).eq("brand", value);
-    if (kind === "store") await supabase.from("store_links").delete().eq("client_id", clientId).eq("store_name", value);
+  async function delItem(id: string) {
     await supabase.from("master_data").delete().eq("id", id);
+    reload(clientId);
+  }
+
+  // Remove an Owner/Brand/Store: its links and its Core List entry. Uploaded data stays.
+  async function delName(kind: Kind, value: string) {
+    const column = kind === "store" ? "store_name" : kind;
+    await supabase.from("store_links").delete().eq("client_id", clientId).eq(column, value);
+    await supabase.from("master_data").delete().eq("client_id", clientId).eq("kind", kind).eq("value", value);
     reload(clientId);
   }
 
@@ -162,48 +146,22 @@ export default function CoreListPage() {
         </button>}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "0.7fr 1.5fr 1fr 1.1fr 0.7fr", gap: 16, alignItems: "start" }}>
+      <ClientTable
+        clientId={clientId}
+        owners={owners.map((o) => o.value)} brands={brands.map((b) => b.value)} stores={stores.map((x) => x.value)} links={links}
+        onRename={renameItem} onDelete={delName} onChanged={() => reload(clientId)}
+      />
 
-        {/* City */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 320px))", gap: 16, alignItems: "start", marginTop: 16 }}>
         <Card icon="🏙️" title="City" count={cities.length}>
-          <NameList items={cities} onDel={(id, val) => delItem(id, "city", val)} />
+          <NameList items={cities} onDel={delItem} />
           <CityAdd onAdd={addCity} />
         </Card>
-
-        {/* Owner */}
-        <Card icon="👤" title="Owner" count={owners.length}>
-          {isAdmin
-            ? <OwnerList owners={owners} clientId={clientId} onDel={(id, val) => delItem(id, "owner", val)} onRename={(val, next) => renameItem("owner", val, next)} />
-            : <NameList items={owners} onDel={(id, val) => delItem(id, "owner", val)} onRename={(val, next) => renameItem("owner", val, next)} />}
-          <SimpleAdd placeholder="Owner name" onAdd={addOwner} />
-        </Card>
-
-        {/* Brand */}
-        <Card icon="🏷️" title="Brand" count={brands.length}>
-          <NameList items={brands} onDel={(id, val) => delItem(id, "brand", val)} onRename={(val, next) => renameItem("brand", val, next)} />
-          <BrandAdd ownersList={owners.map((o) => o.value)} onAdd={addBrand} />
-        </Card>
-
-        {/* Store */}
-        <Card icon="🏬" title="Store" count={stores.length}>
-          <StoreNameList
-            stores={stores}
-            brandOfStore={brandOfStore}
-            ownerOfStore={(s) => links.find((l) => l.store_name === s)?.owner || null}
-            onDel={(id, val) => delItem(id, "store", val)}
-            onRename={(val, next) => renameItem("store", val, next)}
-          />
-          <StoreAdd brandsList={brands.map((b) => b.value)} onAdd={addStore} />
-        </Card>
-
-        {/* Platform */}
         <Card icon="📦" title="Platform" count={platforms.length}>
-          <NameList items={platforms} onDel={(id, val) => delItem(id, "platform", val)} />
+          <NameList items={platforms} onDel={delItem} />
           <SimpleAdd placeholder="Platform name" onAdd={addPlatform} />
         </Card>
-
       </div>
-
     </>
   );
 }
@@ -222,183 +180,17 @@ function Card({ icon, title, count, children }: { icon: string; title: string; c
   );
 }
 
-/* ── plain name list (City, Owner, Brand, Platform) — onRename opts a
-     card into inline editing (pencil icon → text field, Enter/blur to
-     save, Esc to cancel). Only wired for Owner/Brand from the page above. ── */
-function NameList({ items, onDel, onRename }: {
-  items: { id: string; value: string }[]; onDel: (id: string, val: string) => void;
-  onRename?: (oldVal: string, newVal: string) => Promise<boolean>;
-}) {
+/* ── plain name list (City, Platform) ── */
+function NameList({ items, onDel }: { items: { id: string; value: string }[]; onDel: (id: string) => void }) {
   if (!items.length) return <Empty />;
   return (
     <div style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 5 }}>
       {items.map((i) => (
-        <EditableRow key={i.id} value={i.value} onRename={onRename ? (next) => onRename(i.value, next) : undefined} onDel={() => onDel(i.id, i.value)}>
+        <div key={i.id} style={rowStyle}>
           <span style={{ flex: 1, fontSize: 13, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.value}</span>
-        </EditableRow>
-      ))}
-    </div>
-  );
-}
-
-/* ── store list — store name big, owner · brand small + low opacity ── */
-function StoreNameList({ stores, brandOfStore, ownerOfStore, onDel, onRename }: {
-  stores: { id: string; value: string }[];
-  brandOfStore: (s: string) => string | null;
-  ownerOfStore: (s: string) => string | null;
-  onDel: (id: string, val: string) => void;
-  onRename?: (oldVal: string, newVal: string) => Promise<boolean>;
-}) {
-  if (!stores.length) return <Empty />;
-  return (
-    <div style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 5 }}>
-      {stores.map((s) => {
-        const brand = brandOfStore(s.value);
-        const owner = ownerOfStore(s.value);
-        const meta = [owner, brand].filter(Boolean).join(" · ");
-        return (
-          <EditableRow key={s.id} value={s.value} onRename={onRename ? (next) => onRename(s.value, next) : undefined} onDel={() => onDel(s.id, s.value)}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.value}</div>
-              {meta && <div style={{ fontSize: 10.5, opacity: 0.45, marginTop: 2 }}>{meta}</div>}
-            </div>
-          </EditableRow>
-        );
-      })}
-    </div>
-  );
-}
-
-/* ── Shared row: renders `children` in view mode, or a text input +
-     Save/Cancel in edit mode. Edit mode is triggered by the pencil icon
-     (only shown when onRename is provided). ── */
-function EditableRow({ value, onRename, onDel, children }: {
-  value: string; onRename?: (newVal: string) => Promise<boolean>; onDel: () => void; children: React.ReactNode;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  if (editing) {
-    const cancel = () => { setEditing(false); setDraft(value); setErr(""); };
-    const save = async () => {
-      const next = draft.trim();
-      if (!next) { setErr("Name can't be empty"); return; }
-      if (next === value) { cancel(); return; }
-      setBusy(true); setErr("");
-      const ok = await onRename!(next);
-      setBusy(false);
-      if (ok) setEditing(false);
-      else setErr("Save failed — see the message at the top of the page");
-    };
-    // Explicit Save/Cancel buttons rather than relying on blur/Enter alone —
-    // on some mobile keyboards tapping away doesn't fire blur reliably, so a
-    // rename could silently never trigger at all with no feedback. The
-    // buttons use onMouseDown+preventDefault so clicking them can't blur the
-    // input first and race with (or skip) the button's own onClick.
-    return (
-      <div style={{ ...rowStyle, flexDirection: "column", alignItems: "stretch", gap: 6 }}>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <input
-            autoFocus style={{ ...fieldStyle, flex: 1, padding: "5px 8px" }} value={draft}
-            disabled={busy}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") cancel(); }}
-          />
-          <button
-            onMouseDown={(e) => e.preventDefault()} onClick={save} disabled={busy} title="Save"
-            style={{ background: "rgba(34,197,94,.15)", border: "1px solid rgba(34,197,94,.4)", color: "#4ade80", borderRadius: 7, padding: "5px 10px", cursor: busy ? "default" : "pointer", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
-            {busy ? "…" : "Save"}
-          </button>
-          <button
-            onMouseDown={(e) => e.preventDefault()} onClick={cancel} disabled={busy} title="Cancel"
-            style={{ background: "none", border: "1px solid var(--line)", color: "var(--muted)", borderRadius: 7, padding: "5px 10px", cursor: busy ? "default" : "pointer", fontSize: 12, flexShrink: 0 }}>
-            Cancel
-          </button>
+          <DelBtn onClick={() => onDel(i.id)} />
         </div>
-        {err && <div style={{ fontSize: 11, color: "#ff9a9a" }}>{err}</div>}
-      </div>
-    );
-  }
-  return (
-    <div style={rowStyle}>
-      {children}
-      {onRename && (
-        <button onClick={() => { setDraft(value); setEditing(true); }} title="Rename"
-          style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 13, lineHeight: 1, padding: "0 2px", flexShrink: 0 }}
-          onMouseEnter={(e) => (e.currentTarget.style.color = "var(--gold)")}
-          onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}>✎</button>
-      )}
-      <DelBtn onClick={onDel} />
-    </div>
-  );
-}
-
-/* ── Brand add — name input + required owner selector ── */
-function BrandAdd({ ownersList, onAdd }: { ownersList: string[]; onAdd: (brand: string, owner: string) => void }) {
-  const [brand, setBrand] = useState("");
-  const [owner, setOwner] = useState("");
-  const [err, setErr] = useState("");
-  const go = () => {
-    if (!brand.trim()) return;
-    if (!owner) { setErr("Select an owner"); return; }
-    setErr("");
-    onAdd(brand.trim(), owner);
-    setBrand("");
-  };
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: "auto" }}>
-      <div style={{ display: "flex", gap: 6 }}>
-        <input style={{ ...fieldStyle, flex: 1 }} placeholder="Brand name"
-          value={brand} onChange={(e) => { setBrand(e.target.value); setErr(""); }}
-          onKeyDown={(e) => e.key === "Enter" && go()} />
-        <button style={plusStyle} onClick={go}>+</button>
-      </div>
-      <Dropdown
-        value={owner}
-        options={ownersList}
-        placeholder="Select owner"
-        emptyText="No owners yet — add one first"
-        error={!!err}
-        direction="up"
-        onChange={(v) => { setOwner(v); setErr(""); }}
-      />
-      {err && <div style={{ fontSize: 11, color: "#ff9a9a" }}>{err}</div>}
-    </div>
-  );
-}
-
-/* ── Store add — name input + required brand selector ── */
-function StoreAdd({ brandsList, onAdd }: { brandsList: string[]; onAdd: (name: string, brand: string) => void }) {
-  const [name, setName] = useState("");
-  const [brand, setBrand] = useState("");
-  const [err, setErr] = useState("");
-  const go = () => {
-    if (!name.trim()) return;
-    if (!brand) { setErr("Select a brand"); return; }
-    setErr("");
-    onAdd(name.trim(), brand);
-    setName("");
-  };
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: "auto" }}>
-      <div style={{ display: "flex", gap: 6 }}>
-        <input style={{ ...fieldStyle, flex: 1 }} placeholder="Store name"
-          value={name} onChange={(e) => { setName(e.target.value); setErr(""); }}
-          onKeyDown={(e) => e.key === "Enter" && go()} />
-        <button style={plusStyle} onClick={go}>+</button>
-      </div>
-      <Dropdown
-        value={brand}
-        options={brandsList}
-        placeholder="Select brand"
-        emptyText="No brands yet — add one first"
-        error={!!err}
-        direction="up"
-        onChange={(v) => { setBrand(v); setErr(""); }}
-      />
-      {err && <div style={{ fontSize: 11, color: "#ff9a9a" }}>{err}</div>}
+      ))}
     </div>
   );
 }
