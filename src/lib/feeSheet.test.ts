@@ -63,6 +63,9 @@ describe("buildTemplate", () => {
     expect(fx("F3")).toContain("$E3=INDEX(Search!$E$");
     expect(fx("D2")).toBe("");
     expect(ws.getColumn(12).hidden).toBe(true);
+    // long text wraps inside its own column
+    expect(ws.getCell("F3").alignment?.wrapText).toBe(true);
+    expect(ws.getRow(3).height).toBe(31);
     const search = wb.getWorksheet("Search")!;
     const types: string[] = []; search.getColumn(1).eachCell((c, r) => { if (r > 1 && c.value != null) types.push(String(c.value)); });
     expect(types.every((t) => t.startsWith(" ") && t.endsWith(" "))).toBe(true);

@@ -88,7 +88,7 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
   head.font = { bold: true, color: { argb: "FF0A1628" } };
   head.eachCell((c, i) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i >= 2 && i <= 6 ? "FFE8C84A" : "FFD9E2F3" } }; c.alignment = { vertical: "middle", wrapText: true }; });
   head.height = 30;
-  [34, 16, 24, 26, 30, 34, 14, 14, 11, 13, 22, 10].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [34, 16, 24, 26, 32, 60, 14, 14, 11, 13, 22, 10].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.getColumn(6).alignment = { wrapText: false };
 
   const ex = fees.find((f) => f.platform === "Shopee") || fees[0];
@@ -138,6 +138,12 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
     ],
   });
 
+  // Long names (a Jenis Product can list many product types) stay inside their own column: wrap them, with a fixed
+  // two-line row height so rows don't grow huge. Widen the row or column in Excel to read the rest.
+  for (let r = 2; r <= TEMPLATE_ROWS + 1; r++) {
+    ws.getRow(r).height = 31;
+    for (const col of "ABCDEF") ws.getCell(`${col}${r}`).alignment = { wrapText: true, vertical: "top" };
+  }
   ws.getColumn(12).hidden = true;
 
   // Sample row: grey and locked, so nobody types over it (the upload skips it anyway).
