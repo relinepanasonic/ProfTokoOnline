@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const db = admin();
   let q = db
     .from("invites")
-    .select("id,token,owner_name,store_name,role,created_at,expires_at,used_at")
+    .select("id,token,owner_name,store_name,username,role,created_at,expires_at,used_at")
     .order("created_at", { ascending: false });
   if (caller.role === "client_admin") q = q.eq("client_id", caller.client_id);
   const { data } = await q;

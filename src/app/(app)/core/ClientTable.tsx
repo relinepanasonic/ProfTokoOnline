@@ -8,7 +8,9 @@ import { buildClientRows, type Kind, type LinkRow } from "./clientRows";
 import ui from "./core.module.css";
 
 type Login = { id: string; username: string | null; email: string | null; scope_owner: string | null };
-type Invite = { owner_name: string; role: string; token: string; used_at: string | null; expires_at: string | null };
+type Invite = { id: string; owner_name: string; username: string | null; role: string; token: string; used_at: string | null; expires_at: string | null };
+type Mode = "client" | "brand" | "store" | "user";
+type Form = { mode: Mode; owner: string; brand: string; store: string; username: string; invite: boolean };
 
 type Status = "active" | "invited" | "none" | "loose";
 
@@ -33,7 +35,7 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState("");
   const [msg, setMsg] = useState("");
-  const [form, setForm] = useState<{ owner: string; brand: string; store: string; invite: boolean } | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
   const [formErr, setFormErr] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -57,17 +59,19 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
   useEffect(() => { load(); }, [load, links]);
 
   const loginsOf = (owner: string) => logins.filter((l) => l.scope_owner === owner);
-  const pendingOf = (owner: string) => invites.find((i) => i.role === "branch_manager" && i.owner_name === owner && !i.used_at && (!i.expires_at || new Date(i.expires_at).getTime() > now));
+  const pendingAll = (owner: string) => invites.filter((i) => i.role === "branch_manager" && i.owner_name === owner && !i.used_at && (!i.expires_at || new Date(i.expires_at).getTime() > now));
+  const pendingOf = (owner: string) => pendingAll(owner)[0];
 
-  function copyLink(token: string, owner: string) {
+  function copyLink(token: string, key: string) {
     copyText(`${window.location.origin}/join/${token}`);
-    setCopied(owner); setTimeout(() => setCopied((c) => (c === owner ? "" : c)), 2500);
+    setCopied(key); setTimeout(() => setCopied((c) => (c === key ? "" : c)), 2500);
   }
-  async function invite(owner: string): Promise<boolean> {
+  // One invite = one person's username. An owner can have several (owner, admin, accounting…).
+  async function invite(owner: string, username = ""): Promise<boolean> {
     setBusy(owner); setMsg("");
     const res = await fetch("/api/invites", {
       method: "POST", headers: { ...(await auth()), "Content-Type": "application/json" },
-      body: JSON.stringify({ owner_name: owner, role: "branch_manager", client_id: clientId, plan_type: "prof", duration_days: 0, lifetime: true }),
+      body: JSON.stringify({ owner_name: owner, role: "branch_manager", client_id: clientId, username: username || null, plan_type: "prof", duration_days: 0, lifetime: true }),
     });
     const j = await res.json().catch(() => ({}));
     setBusy("");
@@ -76,12 +80,36 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
     load();
     return true;
   }
+  async function revoke(i: Invite) {
+    if (!confirm("Cancel this invite link? It stops working.")) return;
+    const res = await fetch("/api/invites", { method: "DELETE", headers: { ...(await auth()), "Content-Type": "application/json" }, body: JSON.stringify({ id: i.id }) });
+    if (!res.ok) setMsg("✗ Could not cancel the invite");
+    load();
+  }
+  async function removeLogin(l: Login) {
+    if (!confirm(`Remove the login "${l.username || l.email}"? That person can no longer sign in.`)) return;
+    const res = await fetch("/api/users", { method: "DELETE", headers: { ...(await auth()), "Content-Type": "application/json" }, body: JSON.stringify({ id: l.id }) });
+    if (!res.ok) setMsg("✗ " + ((await res.json().catch(() => ({}))).error || "Could not remove the login"));
+    load();
+  }
 
   // Create whatever is new (owner, brand, store) and connect them.
   async function saveClient() {
     if (!form) return;
     const owner = form.owner.trim(), brand = form.brand.trim(), store = form.store.trim();
     if (!owner) return setFormErr("Owner name is required");
+    if (form.mode === "user") {
+      const username = form.username.trim();
+      if (username && !/^[a-zA-Z0-9_.-]+$/.test(username)) return setFormErr("Username may only contain letters, numbers, _ . and -");
+      setSaving(true); setFormErr("");
+      const ok = await invite(owner, username);
+      setSaving(false);
+      if (ok) { setForm(null); setMsg("✓ Invite link copied. Send it to the person who will use this username."); }
+      else setFormErr("Could not create the invite link");
+      return;
+    }
+    if (form.mode === "brand" && !brand) return setFormErr("Brand name is required");
+    if (form.mode === "store" && (!brand || !store)) return setFormErr("Choose a brand and type the store name");
     if (store && !brand) return setFormErr("A store needs a brand");
     const brandOwner = links.find((l) => l.brand === brand && l.owner)?.owner;
     if (brand && brandOwner && brandOwner !== owner) return setFormErr(`Brand "${brand}" already belongs to ${brandOwner}`);
@@ -109,11 +137,11 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
       setSaving(false);
       return setFormErr(e instanceof Error ? e.message : "Save failed");
     }
-    const wantInvite = form.invite && !loginsOf(owner).length && !pendingOf(owner);
+    const wantInvite = form.mode === "client" && form.invite && !loginsOf(owner).length && !pendingOf(owner);
     setSaving(false); setForm(null);
     onChanged();
     if (wantInvite && (await invite(owner))) setMsg(`✓ Added ${owner}. Invite link copied — send it to the client.`);
-    else setMsg(`✓ Added ${owner}.`);
+    else setMsg(`✓ Added ${form.mode === "client" ? owner : form.mode === "brand" ? brand : store}.`);
   }
 
   const statusOf = (owner: string): Status => (!owner ? "loose" : loginsOf(owner).length ? "active" : pendingOf(owner) ? "invited" : "none");
@@ -121,7 +149,7 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
   const count = (f: Status | "all") => (f === "all" ? all.filter((g) => g.owner).length : all.filter((g) => statusOf(g.owner) === f).length);
   const groups = filter === "all" ? all : all.filter((g) => statusOf(g.owner) === filter);
   const filters: [Status | "all", string][] = [["all", "All clients"], ["none", "No login"], ["invited", "Invited"], ["active", "Has login"], ["loose", "Not connected"]];
-  const openForm = (owner = "") => { setFormErr(""); setForm({ owner, brand: "", store: "", invite: true }); };
+  const openForm = (mode: Mode, owner = "") => { setFormErr(""); setForm({ mode, owner, brand: "", store: "", username: "", invite: true }); };
   const name = (kind: Kind, value: string) => (
     <NameCell value={value} onRename={(next) => onRename(kind, value, next)}
       onDelete={async () => { if (confirm(`Remove ${kind} "${value}" from the Core List?`)) await onDelete(kind, value); }} />
@@ -129,6 +157,8 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
   const field: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "9px 12px", borderRadius: 10, border: "1px solid rgba(201,162,39,.25)", background: "rgba(10,22,40,.6)", color: "var(--text)", fontSize: 13, outline: "none" };
   const formOwner = form?.owner.trim() || "";
   const formHasLogin = !!formOwner && (loginsOf(formOwner).length > 0 || !!pendingOf(formOwner));
+  const ownerBrands = Array.from(new Set(links.filter((l) => l.owner === formOwner && l.brand).map((l) => l.brand as string))).sort();
+  const titles: Record<Mode, string> = { client: "Add new client", brand: `Add a brand for ${formOwner}`, store: `Add a store for ${formOwner}`, user: `Add a username for ${formOwner}` };
 
   return (
     <div className="panel">
@@ -136,7 +166,7 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
         <input className={ui.search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search owner, brand or store" aria-label="Search owner, brand or store" />
         <div className={ui.toolbarActions}>
           {extraAction}
-          <button type="button" className="btn-gold" onClick={() => openForm()}>+ Add new client</button>
+          <button type="button" className="btn-gold" onClick={() => openForm("client")}>+ Add new client</button>
         </div>
       </div>
       <div className={ui.filters} role="group" aria-label="Show">
@@ -148,21 +178,27 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
       </div>
       {msg && <div role="status" className={msg.startsWith("✓") ? ui.ok : ui.err}>{msg}</div>}
 
+      <div className={ui.head} aria-hidden="true"><span>Client</span><span>Username</span><span>Brand</span><span>Store</span><span /></div>
       <ul className={ui.list}>
         {groups.map((g) => {
           const status = statusOf(g.owner);
           const editing = open === g.owner;
-          const pending = g.owner ? pendingOf(g.owner) : undefined;
+          const mine = g.owner ? loginsOf(g.owner) : [];
+          const waiting = g.owner ? pendingAll(g.owner) : [];
           return (
             <li key={g.owner || "_loose"} className={editing ? `${ui.row} ${ui.rowOpen}` : ui.row}>
               <div className={ui.who}>
                 <div className={ui.owner}>{g.owner || "Not connected"}</div>
                 <div className={ui.status} data-status={now ? status : "loading"}>
-                  {!g.owner ? "No owner yet" : !now ? "Checking login…"
-                    : status === "active" ? loginsOf(g.owner).map((l) => l.username || l.email).join(", ")
-                    : status === "invited" ? "Invited, not signed up" : "No login"}
+                  {!g.owner ? "No owner yet" : !now ? "Checking login…" : status === "active" ? "Can sign in" : status === "invited" ? "Invited, not signed up" : "No login"}
                 </div>
               </div>
+
+              <ul className={ui.users}>
+                {mine.map((l) => <li key={l.id}>{l.username || l.email}</li>)}
+                {waiting.map((i) => <li key={i.id} className={ui.waiting}>{i.username || "Invite"} (waiting)</li>)}
+                {!mine.length && !waiting.length && <li className={ui.store}>—</li>}
+              </ul>
 
               <ul className={ui.shops}>
                 {g.rows.filter((r) => r.brand || r.store).map((r) => (
@@ -180,29 +216,38 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
                     {busy === g.owner ? "Creating…" : copied === g.owner ? "✓ Link copied" : "Invite"}
                   </button>
                 )}
-                {status === "invited" && pending && (
-                  <button type="button" className={ui.ghost} onClick={() => copyLink(pending.token, g.owner)}>{copied === g.owner ? "✓ Link copied" : "Copy link"}</button>
+                {status === "invited" && waiting[0] && (
+                  <button type="button" className={ui.ghost} onClick={() => copyLink(waiting[0].token, g.owner)}>{copied === g.owner ? "✓ Link copied" : "Copy link"}</button>
                 )}
                 <button type="button" className={ui.ghost} aria-expanded={editing} onClick={() => setOpen(editing ? null : g.owner)}>{editing ? "Done" : "Edit"}</button>
               </div>
 
               {editing && (
                 <div className={ui.editor}>
-                  {g.owner && (
-                    <section>
-                      <h4>Client</h4>
-                      {name("owner", g.owner)}
-                      {loginsOf(g.owner).map((l) => <LoginEditor key={l.id} userId={l.id} username={l.username} fallback={l.email ?? undefined} onSaved={load} />)}
-                    </section>
-                  )}
+                  <section>{g.owner && name("owner", g.owner)}</section>
                   <section>
-                    <h4>Brands</h4>
-                    {Array.from(new Set(g.rows.map((r) => r.brand).filter(Boolean))).map((b) => <div key={b}>{name("brand", b)}</div>)}
+                    {mine.map((l) => (
+                      <div key={l.id} className={ui.login}>
+                        <LoginEditor userId={l.id} username={l.username} fallback={l.email ?? undefined} onSaved={load} />
+                        <button type="button" className={ui.x} title="Remove this login" onClick={() => removeLogin(l)}>×</button>
+                      </div>
+                    ))}
+                    {waiting.map((i) => (
+                      <div key={i.id} className={ui.login}>
+                        <span className={ui.waiting}>{i.username || "Invite"} (waiting)</span>
+                        <button type="button" className={ui.link} onClick={() => copyLink(i.token, i.id)}>{copied === i.id ? "✓ Copied" : "Copy link"}</button>
+                        <button type="button" className={ui.x} title="Cancel this invite" onClick={() => revoke(i)}>×</button>
+                      </div>
+                    ))}
+                    {g.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("user", g.owner)}>+ Add username</button>}
                   </section>
                   <section>
-                    <h4>Stores</h4>
+                    {Array.from(new Set(g.rows.map((r) => r.brand).filter(Boolean))).map((b) => <div key={b}>{name("brand", b)}</div>)}
+                    {g.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("brand", g.owner)}>+ Add brand</button>}
+                  </section>
+                  <section>
                     {g.rows.filter((r) => r.store).map((r) => <div key={r.store}>{name("store", r.store)}</div>)}
-                    {g.owner && <button type="button" className={ui.ghost} onClick={() => openForm(g.owner)}>+ Add brand or store</button>}
+                    {g.owner && <button type="button" className={`${ui.ghost} ${ui.add}`} onClick={() => openForm("store", g.owner)}>+ Add store</button>}
                   </section>
                 </div>
               )}
@@ -217,28 +262,50 @@ export default function ClientTable({ clientId, owners, brands, stores, links, o
           onKeyDown={(e) => { if (e.key === "Escape" && !saving) setForm(null); }}>
           <form onSubmit={(e) => { e.preventDefault(); saveClient(); }}
             style={{ background: "#0f1930", border: "1px solid rgba(201,162,39,.3)", borderRadius: 14, padding: 22, width: "min(440px,100%)", display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>Add new client</div>
-            <label style={{ fontSize: 12, color: "var(--muted)" }}>Owner *
-              <input autoFocus list="cl-owners" style={field} value={form.owner} onChange={(e) => setForm({ ...form, owner: e.target.value })} placeholder="Client name" />
-            </label>
-            <label style={{ fontSize: 12, color: "var(--muted)" }}>Brand
-              <input list="cl-brands" style={field} value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} placeholder="Brand name" />
-            </label>
-            <label style={{ fontSize: 12, color: "var(--muted)" }}>Store
-              <input style={field} value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} placeholder="Shop username, exactly as in the uploads" />
-            </label>
+            <div style={{ fontWeight: 700, fontSize: 16 }}>{titles[form.mode]}</div>
+            {form.mode === "client" && (
+              <label style={{ fontSize: 12, color: "var(--muted)" }}>Owner *
+                <input autoFocus list="cl-owners" style={field} value={form.owner} onChange={(e) => setForm({ ...form, owner: e.target.value })} placeholder="Client name" />
+              </label>
+            )}
+            {(form.mode === "client" || form.mode === "brand") && (
+              <label style={{ fontSize: 12, color: "var(--muted)" }}>Brand{form.mode === "brand" ? " *" : ""}
+                <input autoFocus={form.mode === "brand"} list="cl-brands" style={field} value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} placeholder="Brand name" />
+              </label>
+            )}
+            {form.mode === "store" && (
+              <label style={{ fontSize: 12, color: "var(--muted)" }}>Brand *
+                <select autoFocus style={field} value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })}>
+                  <option value="">{ownerBrands.length ? "Choose a brand" : "Add a brand first"}</option>
+                  {ownerBrands.map((b) => <option key={b} value={b}>{b}</option>)}
+                </select>
+              </label>
+            )}
+            {(form.mode === "client" || form.mode === "store") && (
+              <label style={{ fontSize: 12, color: "var(--muted)" }}>Store{form.mode === "store" ? " *" : ""}
+                <input style={field} value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} placeholder="Shop username, exactly as in the uploads" />
+              </label>
+            )}
+            {form.mode === "user" && (
+              <>
+                <label style={{ fontSize: 12, color: "var(--muted)" }}>Username (optional)
+                  <input autoFocus style={field} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="e.g. hengky_admin" autoComplete="off" />
+                </label>
+                <div style={{ fontSize: 12, color: "var(--muted)" }}>You get a link to send. The person opens it and sets their own e-mail and password. They see all of {formOwner}&apos;s brands and stores.</div>
+              </>
+            )}
             <datalist id="cl-owners">{owners.map((o) => <option key={o} value={o} />)}</datalist>
-            <datalist id="cl-brands">{Array.from(new Set(links.filter((l) => l.owner === formOwner && l.brand).map((l) => l.brand as string))).map((b) => <option key={b} value={b} />)}</datalist>
-            {formHasLogin
+            <datalist id="cl-brands">{ownerBrands.map((b) => <option key={b} value={b} />)}</datalist>
+            {form.mode === "client" && (formHasLogin
               ? <div style={{ fontSize: 12, color: "var(--muted)" }}>This owner already has a login or a pending invite.</div>
               : <label style={{ fontSize: 13, display: "flex", gap: 8, alignItems: "center" }}>
                   <input type="checkbox" checked={form.invite} onChange={(e) => setForm({ ...form, invite: e.target.checked })} />
                   Create the client&apos;s login invite link and copy it
-                </label>}
+                </label>)}
             {formErr && <div style={{ fontSize: 12, color: "#f87171" }}>{formErr}</div>}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button type="button" disabled={saving} onClick={() => setForm(null)} style={{ padding: "8px 16px", borderRadius: 9, border: "1px solid var(--line)", background: "transparent", color: "#cdd9f0", cursor: "pointer" }}>Cancel</button>
-              <button type="submit" className="btn-gold" disabled={saving}>{saving ? "Saving…" : "Add client"}</button>
+              <button type="submit" className="btn-gold" disabled={saving}>{saving ? "Saving…" : form.mode === "user" ? "Create invite link" : form.mode === "client" ? "Add client" : "Add"}</button>
             </div>
           </form>
         </div>, document.body)}
