@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import ClientTable from "./ClientTable";
+import ui from "./core.module.css";
 import type { Kind } from "./clientRows";
 
 export const dynamic = "force-dynamic";
@@ -120,6 +121,10 @@ export default function CoreListPage() {
 
   const isOk = msg.startsWith("✓");
 
+  const syncButton = isSuperadmin && (
+    <button type="button" className={ui.ghost} onClick={syncFromUploads} disabled={syncing}>{syncing ? "Syncing…" : "Sync from uploads"}</button>
+  );
+
   return (
     <>
       {msg && (
@@ -131,25 +136,10 @@ export default function CoreListPage() {
         </div>
       )}
 
-      <div style={{ marginBottom: 16, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
-        <div>
-          <h3 style={{ margin: 0 }}>Core List</h3>
-          <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 4 }}>
-            Master reference data — Owner · Brand · Store hierarchy, City, Platform.
-          </div>
-        </div>
-        {isSuperadmin && <button onClick={syncFromUploads} disabled={syncing}
-          style={{ flexShrink: 0, padding: "9px 18px", borderRadius: 10, border: "none",
-            cursor: syncing ? "default" : "pointer", opacity: syncing ? 0.7 : 1, whiteSpace: "nowrap",
-            background: "linear-gradient(135deg,var(--gold),var(--gold-soft))", color: "var(--navy-deep)", fontWeight: 700, fontSize: 13 }}>
-          {syncing ? "Syncing…" : "⟳ Sync from Uploads"}
-        </button>}
-      </div>
-
       <ClientTable
         clientId={clientId}
         owners={owners.map((o) => o.value)} brands={brands.map((b) => b.value)} stores={stores.map((x) => x.value)} links={links}
-        onRename={renameItem} onDelete={delName} onChanged={() => reload(clientId)}
+        onRename={renameItem} onDelete={delName} onChanged={() => reload(clientId)} extraAction={syncButton}
       />
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 320px))", gap: 16, alignItems: "start", marginTop: 16 }}>

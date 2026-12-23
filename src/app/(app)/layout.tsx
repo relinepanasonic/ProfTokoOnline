@@ -219,7 +219,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="topbar">
           <div>
             <div className="page-title">{t(current?.label || "Dashboard")}</div>
-            <div className="page-sub">{t("Marketplace performance overview — Shopee")}</div>
+            {path !== "/core" && <div className="page-sub">{t("Marketplace performance overview — Shopee")}</div>}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <LangToggle />

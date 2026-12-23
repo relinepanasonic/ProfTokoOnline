@@ -1,0 +1,50 @@
+/* Core List: one calm row per client. Gold is reserved for the thing that needs doing (Add, Invite). */
+.toolbar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.toolbarActions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.search { flex: 1 1 260px; max-width: 420px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(201,162,39,.25);
+  background: rgba(10,22,40,.6); color: var(--text); font-size: 14px; }
+.search:focus-visible, .filter:focus-visible, .ghost:focus-visible, .primary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.filters { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.filter { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 12px; cursor: pointer; font-size: 13px; color: var(--muted); }
+.filter span { font-variant-numeric: tabular-nums; margin-left: 4px; opacity: .8; }
+.filter[aria-pressed="true"] { color: #fff; border-bottom-color: var(--gold); font-weight: 700; }
+
+.ok, .err { margin-top: 12px; font-size: 13px; color: #86efac; }
+.err { color: #ff9a9a; }
+
+.list, .shops { list-style: none; margin: 0; padding: 0; }
+.row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(240px, 2fr) auto; gap: 8px 24px; align-items: start;
+  padding: 14px 8px; border-bottom: 1px solid var(--line); }
+.row:hover, .rowOpen { background: rgba(255,255,255,.025); }
+
+.who { min-width: 0; }
+.owner { font-size: 15px; font-weight: 700; color: #fff; }
+.status { margin-top: 3px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: currentColor; }
+.status[data-status="active"] { color: #4ade80; }
+.status[data-status="invited"] { color: #fbbf24; }
+.status[data-status="none"], .status[data-status="loading"], .status[data-status="loose"] { color: var(--muted); }
+
+.shops li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; padding: 2px 0; font-size: 13.5px; }
+.brand { color: var(--text); overflow-wrap: anywhere; }
+.store { color: var(--muted); overflow-wrap: anywhere; }
+
+.actions { display: flex; gap: 8px; justify-content: flex-end; width: 200px; }
+.primary, .ghost { padding: 7px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.primary { border: 1px solid var(--gold); background: rgba(201,162,39,.16); color: var(--gold); font-weight: 700; }
+.ghost { border: 1px solid rgba(255,255,255,.14); background: transparent; color: #cdd9f0; }
+.primary:hover, .ghost:hover { background: rgba(201,162,39,.24); }
+.primary:disabled, .ghost:disabled { opacity: .55; cursor: default; }
+
+.editor { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 24px;
+  margin-top: 8px; padding-top: 14px; border-top: 1px dashed rgba(201,162,39,.3); font-size: 13.5px; }
+.editor section { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.editor h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+
+.empty { padding: 32px 8px; text-align: center; color: var(--muted); font-size: 13px; }
+
+@media (max-width: 720px) {
+  .row { grid-template-columns: 1fr; }
+  .actions { justify-content: flex-start; }
+}

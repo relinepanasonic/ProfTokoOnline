@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { inviteToken } from "@/lib/inviteToken";
 
 const admin = () =>
   createClient(
@@ -70,9 +71,15 @@ export async function POST(req: NextRequest) {
     resolvedClientId = ((await db.from("clients").select("id").order("created_at").limit(1)).data as { id: string }[] | null)?.[0]?.id ?? null;
   }
 
+  // Name the link after the client's brand (first one A–Z); without a brand, after the person.
+  const { data: brandRow } = await db.from("store_links").select("brand")
+    .eq("client_id", resolvedClientId).eq("owner", body.owner_name.trim()).not("brand", "is", null)
+    .order("brand").limit(1).maybeSingle();
+
   const { data: inv, error } = await db
     .from("invites")
     .insert({
+      token:      inviteToken((brandRow as { brand: string } | null)?.brand || body.owner_name),
       owner_name: body.owner_name.trim(),
       store_name: body.store_name?.trim() || null,
       role:       isClientAdmin ? "branch_manager" : (body.role || "branch_manager"),
