@@ -14,9 +14,10 @@ const FIELD: Record<string, string> = {
 const value = (k: string, v: unknown) => (v == null || v === "" ? "—" : k.endsWith("_rp") ? `Rp ${formatRp(Number(v))}` : String(v));
 
 function programsOn(platform: unknown, settings: unknown): string {
-  const st = settings as { on?: Record<string, boolean>; affiliate_pct?: number } | null;
+  const st = settings as { on?: Record<string, boolean>; affiliate_pct?: number; ads_roas?: number } | null;
   const names = (OPTIONS[String(platform)] ?? []).filter((o) => st?.on?.[o.key]).map((o) => o.label);
   if (st?.affiliate_pct) names.push(`Affiliate ${st.affiliate_pct}%`);
+  if (st?.ads_roas) names.push(`Ads ROAS ${st.ads_roas}`);
   return names.join(", ") || "no optional programs";
 }
 

@@ -11,7 +11,7 @@ export type Fee = {
   pajak_pct?: number;
 };
 export type Program = { label: string; pct: number | null; cap_rp: number | null; flat_rp: number | null };
-export type Settings = { on: Record<string, boolean>; affiliate_pct?: number };
+export type Settings = { on: Record<string, boolean>; affiliate_pct?: number; ads_roas?: number };
 export type Rates = { programs: Record<string, Program>; fees: Record<string, Fee> };
 export type CalcItem = { modal_produk_rp: number; harga_jual_rp: number; weight_kg: number; volume_cm3: number };
 
@@ -45,14 +45,12 @@ export const OPTIONS: Record<string, Option[]> = {
   ],
 };
 
-/** Programs that replace each other: switching one on switches the other off. */
-export const EXCLUSIVE: [string, string][] = [["promo_xtra", "promo_xtra_plus"], ["spaylater_3", "spaylater_6"]];
-
 const n = (v: unknown) => Number(v) || 0;
 const capped = (amount: number, cap: unknown) => (n(cap) > 0 ? Math.min(amount, n(cap)) : amount);
 
 export type Line = { key: string; label: string; rp: number; missing?: boolean };
-export type Result = { lines: Line[]; totalBiaya: number; pajak: number; profit: number; margin: number };
+/** breakEvenRoas: the lowest ads ROAS that does not lose money, or null when the product loses even without ads. */
+export type Result = { lines: Line[]; totalBiaya: number; pajak: number; profit: number; margin: number; breakEvenRoas: number | null };
 
 export function computeBiaya(item: CalcItem, fee: Fee, settings: Settings, programs: Record<string, Program>): Result {
   const hj = n(item.harga_jual_rp);
@@ -91,11 +89,16 @@ export function computeBiaya(item: CalcItem, fee: Fee, settings: Settings, progr
   }
   if (n(settings.affiliate_pct) > 0) lines.push({ key: "affiliate", label: `Komisi afiliasi ${settings.affiliate_pct}%`, rp: (n(settings.affiliate_pct) / 100) * hj });
 
+  // Estimated ad spend: at ROAS x, each sale costs price / x in ads.
+  const ads = n(settings.ads_roas) > 0 ? hj / n(settings.ads_roas) : 0;
+  if (ads) lines.push({ key: "ads", label: `Perkiraan iklan (ROAS ${settings.ads_roas})`, rp: ads });
+
   const pajak = (n(fee.pajak_pct) / 100) * hj;
   lines.push({ key: "pajak", label: "Pajak", rp: pajak });
   const totalBiaya = lines.reduce((s, l) => s + l.rp, 0);
   const profit = hj - n(item.modal_produk_rp) - totalBiaya;
-  return { lines, totalBiaya, pajak, profit, margin: hj > 0 ? (profit / hj) * 100 : 0 };
+  const beforeAds = profit + ads;
+  return { lines, totalBiaya, pajak, profit, margin: hj > 0 ? (profit / hj) * 100 : 0, breakEvenRoas: beforeAds > 0 && hj > 0 ? hj / beforeAds : null };
 }
 
 export const formatRp = (v: number) => Math.round(v || 0).toLocaleString("id-ID");

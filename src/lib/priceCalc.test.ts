@@ -20,6 +20,13 @@ describe("computeBiaya", () => {
     expect(r.lines.find((l) => l.key === "gratis_ongkir")!.rp).toBe(40000);
     expect(r.lines.find((l) => l.key === "promo_xtra")!.rp).toBe(60000);
   });
+  it("takes the ad spend from the estimated ROAS and gives the break-even ROAS", () => {
+    const r = computeBiaya(item, fee, { on: {}, ads_roas: 5 }, {});
+    expect(r.lines.find((l) => l.key === "ads")!.rp).toBe(20000);
+    expect(r.profit).toBe(50000 - 11750 - 20000);
+    expect(r.breakEvenRoas).toBeCloseTo(100000 / 38250, 5);
+    expect(computeBiaya({ ...item, modal_produk_rp: 99000 }, fee, { on: {} }, {}).breakEvenRoas).toBeNull();
+  });
   it("always charges TikTok's dynamic commission", () => {
     const r = computeBiaya(item, { ...fee, platform: "Tiktok Tokped" }, { on: {} }, {});
     expect(r.lines.find((l) => l.key === "komisi_dinamis")!.rp).toBe(8000);

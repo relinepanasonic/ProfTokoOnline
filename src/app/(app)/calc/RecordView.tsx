@@ -251,7 +251,8 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
 
   const programsOn = record?.counted_at
     ? [...(OPTIONS[record.platform || ""] ?? []).filter((o) => record.settings?.on[o.key]).map((o) => o.label),
-       ...(record.settings?.affiliate_pct ? [`Affiliate ${record.settings.affiliate_pct}%`] : [])]
+       ...(record.settings?.affiliate_pct ? [`Affiliate ${record.settings.affiliate_pct}%`] : []),
+       ...(record.settings?.ads_roas ? [`Perkiraan ads ROAS ${record.settings.ads_roas}`] : [])]
     : [];
   const missingRates = programsOn.length
     ? (OPTIONS[record?.platform || ""] ?? []).filter((o) => o.from === "program" && record?.settings?.on[o.key])
@@ -365,7 +366,8 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
           <summary>How is Profit calculated? ▾</summary>
           <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6, lineHeight: 1.6, maxWidth: 640 }}>
             <b style={{ color: "var(--text)" }}>Profit</b> = Harga Jual − Modal Produk − Total Biaya.<br />
-            <b style={{ color: "var(--text)" }}>Total Biaya</b> = admin fee + order processing + Mall fee + tax + the programs switched on for this record.
+            <b style={{ color: "var(--text)" }}>Total Biaya</b> = admin fee + order processing + Mall fee + tax + the programs switched on for this record + estimated ads (Harga Jual ÷ ROAS).
+            <b style={{ color: "var(--text)" }}> BEP ROAS</b> is the lowest ads ROAS that does not lose money.
             Products over {KHUSUS_WEIGHT_KG} kg or {KHUSUS_VOLUME_CM3.toLocaleString("id-ID")} cm³ use the “khusus” shipping tier.
           </div>
         </details>
@@ -409,6 +411,7 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
                     <th className="num" style={stickyTh} title="Profit as a share of Harga Jual">Margin</th>
                     <th className="num" style={stickyTh}>Pajak</th>
                     <th className="num" style={stickyTh}>Total Biaya</th>
+                    <th className="num" style={stickyTh} title="Lowest ads ROAS that does not lose money">BEP ROAS</th>
                     <th className="num stk" style={{ ...stickyTh, right: canEdit ? DEL_W : 0, minWidth: PROFIT_W }}>Profit</th>
                     <th style={stickyTh}>Matched fee</th>
                     {canEdit && <th className="stk" style={{ ...stickyTh, right: 0, width: DEL_W, minWidth: DEL_W }}></th>}
@@ -421,12 +424,12 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
                       onPatch={(patch) => patchItem(item.id, patch)} onDelete={() => delItem(item)} />
                   ))}
                   {!loading && filtered.length === 0 && (
-                    <tr><td colSpan={15} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>
+                    <tr><td colSpan={16} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>
                       No products match these filters.
                     </td></tr>
                   )}
                   {loading && (
-                    <tr><td colSpan={15} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>Loading…</td></tr>
+                    <tr><td colSpan={16} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>Loading…</td></tr>
                   )}
                 </tbody>
               </table>
@@ -617,6 +620,7 @@ function ItemRow({ no, item, fees, canEdit, countOf, hasFee, onPatch, onDelete }
       <td className="num" style={{ color: c && c.margin < 0 ? "#f87171" : "var(--muted)" }}>{c ? `${c.margin.toFixed(1)}%` : "—"}</td>
       <td className="num">{c ? `Rp ${formatRp(c.pajak)}` : "—"}</td>
       <td className="num" title={c ? c.lines.map((l) => `${l.label}: ${l.missing ? "no rate filled" : "Rp " + formatRp(l.rp)}`).join("\n") : undefined}>{c ? `Rp ${formatRp(c.totalBiaya)}` : "—"}</td>
+      <td className="num">{!c ? "—" : c.breakEvenRoas ? c.breakEvenRoas.toFixed(2) : <span style={{ color: "#f87171" }}>loss</span>}</td>
       <td className="num stk stk-r" style={{ right: canEdit ? DEL_W : 0, minWidth: PROFIT_W, fontWeight: 700, fontSize: 13.5, color: !c ? "var(--muted)" : c.profit >= 0 ? "var(--gold)" : "#f87171" }}>
         {c ? signedRp(c.profit) : "—"}
       </td>
