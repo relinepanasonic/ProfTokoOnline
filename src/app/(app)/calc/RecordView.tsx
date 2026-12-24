@@ -9,6 +9,8 @@ import { suggestTypes } from "@/lib/feeSuggest";
 import { OPTIONS, KHUSUS_WEIGHT_KG, KHUSUS_VOLUME_CM3, computeBiaya, feeKey, formatDate, formatRp, parseRp, signedRp,
   type Fee, type Rates, type Result as Calc, type Settings } from "@/lib/priceCalc";
 import { templateProblem } from "@/lib/calcTemplate";
+import SortableHeader from "@/components/SortableHeader";
+import { useTableSort } from "@/hooks/useTableSort";
 import { FeeForm, type ProgramRow } from "./FeeForm";
 import { HistoryModal } from "./HistoryModal";
 import { Modal } from "./Modal";
@@ -74,6 +76,8 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState("");
   const [toast, setToast] = useState<Toast>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isOwnerLogin = role === "branch_manager";
@@ -249,6 +253,43 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
     });
   }, [scoped, view, countOf, hasFee]);
 
+  // Every column the header can sort by; a value that is not counted stays at the bottom.
+  const rows = useMemo<SortRow[]>(() => filtered.map((item) => {
+    const c = countOf(item);
+    return {
+      item, item_name: item.item_name, category: item.category || null, sub_category: item.sub_category || null, jenis_product: item.jenis_product || null,
+      weight_kg: item.weight_kg, volume_cm3: item.volume_cm3, modal_produk_rp: item.modal_produk_rp, harga_jual_rp: item.harga_jual_rp,
+      margin: c?.margin ?? null, pajak: c?.pajak ?? null, total_biaya: c?.totalBiaya ?? null, bep_roas: c?.breakEvenRoas ?? null, profit: c?.profit ?? null,
+    };
+  }), [filtered, countOf]);
+  const { sortedData, sortConfig, requestSort } = useTableSort<SortRow>(rows);
+  // Only ticked rows that are on screen count, so a filter never hides something that then gets deleted.
+  const selected = filtered.filter((it) => picked.has(it.id));
+  const allPicked = filtered.length > 0 && selected.length === filtered.length;
+  const sortHead = (key: keyof SortRow, label: string, extra?: { className?: string; style?: React.CSSProperties; title?: string }) => (
+    <SortableHeader<SortRow> label={label} sortKey={key} currentSort={sortConfig} onRequestSort={requestSort}
+      className={extra?.className} style={{ ...stickyTh, ...extra?.style }} title={extra?.title} />
+  );
+  function pick(id: string, on: boolean) {
+    setPicked((prev) => { const next = new Set(prev); if (on) next.add(id); else next.delete(id); return next; });
+  }
+
+  async function delSelected() {
+    const ids = selected.map((it) => it.id);
+    if (!ids.length || !confirm(`Delete ${ids.length} selected product${ids.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
+    setDeleting(true);
+    let failed = "";
+    for (let i = 0; i < ids.length && !failed; i += 200) {
+      const { error } = await supabase.from("price_calc_items").delete().in("id", ids.slice(i, i + 200));
+      if (error) failed = error.message;
+    }
+    if (failed) flash("err", `Couldn't delete: ${failed}`);
+    else flash("ok", `Deleted ${ids.length} product${ids.length === 1 ? "" : "s"}`);
+    setPicked(new Set());
+    await reload(clientId);
+    setDeleting(false);
+  }
+
   const programsOn = record?.counted_at
     ? [...(OPTIONS[record.platform || ""] ?? []).filter((o) => record.settings?.on[o.key]).map((o) => o.label),
        ...(record.settings?.affiliate_pct ? [`Affiliate ${record.settings.affiliate_pct}%`] : []),
@@ -284,7 +325,7 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
         .calc-tbl td.stk-l2{border-right:1px solid rgba(201,162,39,.3)}
         .calc-tbl td.stk-r{border-left:1px solid rgba(201,162,39,.3)}
         .calc-tbl tr:hover td.stk{background:#122a4f}
-        .calc-tbl tr.loss td.no{box-shadow:inset 3px 0 0 #f87171}
+        .calc-tbl tr.loss td:first-child{box-shadow:inset 3px 0 0 #f87171}
         .calc-help summary{cursor:pointer;color:var(--gold);font-size:12px;font-weight:700;list-style:none}
         .calc-help summary::-webkit-details-marker{display:none}
         .badge-nofee{display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fbbf24;font-size:11px;font-weight:700}
@@ -395,41 +436,55 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
               Showing {filtered.length.toLocaleString("id-ID")} of {items.length.toLocaleString("id-ID")} products
               {canEdit && <> · edits save automatically when you leave a field</>}
             </div>
+            {selected.length > 0 && (
+              <div className={ui.bulk} role="status">
+                <b>{selected.length} selected</b>
+                <button type="button" className="btn-ghost" onClick={() => setPicked(new Set())} disabled={deleting}>Clear</button>
+                <button type="button" className={ui.danger} onClick={delSelected} disabled={deleting}>{deleting ? "Deleting…" : "🗑 Delete selected"}</button>
+              </div>
+            )}
             <div className="tbl-wrap scroll-x" style={{ marginTop: 8, maxHeight: "min(640px, 66vh)", overflow: "auto" }}>
               <table className="tbl calc-tbl" style={{ fontSize: 12.5, width: "max-content", minWidth: "100%" }}>
                 <thead>
                   <tr>
-                    <th className="stk" style={{ ...stickyTh, left: 0, width: NO_W, minWidth: NO_W }}>No</th>
-                    <th className="stk" style={{ ...stickyTh, left: NO_W, width: ITEM_W, minWidth: ITEM_W }}>Item Product</th>
-                    <th style={stickyTh}>Category</th>
-                    <th style={stickyTh}>Sub Category</th>
-                    <th style={stickyTh}>Jenis Product</th>
-                    <th className="num" style={stickyTh}>Berat (Kg)</th>
-                    <th className="num" style={stickyTh}>Volume (cm³)</th>
-                    <th className="num" style={stickyTh}>Modal Produk</th>
-                    <th className="num" style={stickyTh}>Harga Jual (Rp)</th>
-                    <th className="num" style={stickyTh} title="Profit as a share of Harga Jual">Margin</th>
-                    <th className="num" style={stickyTh}>Pajak</th>
-                    <th className="num" style={stickyTh}>Total Biaya</th>
-                    <th className="num" style={stickyTh} title="Lowest ads ROAS that does not lose money">BEP ROAS</th>
-                    <th className="num stk" style={{ ...stickyTh, right: canEdit ? DEL_W : 0, minWidth: PROFIT_W }}>Profit</th>
+                    {canEdit && (
+                      <th className="stk" style={{ ...stickyTh, ...checkCol }}>
+                        <input type="checkbox" className={ui.check} aria-label="Select all products shown" checked={allPicked}
+                          ref={(el) => { if (el) el.indeterminate = selected.length > 0 && !allPicked; }}
+                          onChange={(e) => setPicked(e.target.checked ? new Set(filtered.map((it) => it.id)) : new Set())} />
+                      </th>
+                    )}
+                    <th className="stk" style={{ ...stickyTh, left: canEdit ? CHECK_W : 0, width: NO_W, minWidth: NO_W, padding: "10px 8px" }}>No</th>
+                    {sortHead("item_name", "Item Product", { className: "stk", style: { left: (canEdit ? CHECK_W : 0) + NO_W, width: ITEM_W, minWidth: ITEM_W } })}
+                    {sortHead("category", "Category")}
+                    {sortHead("sub_category", "Sub Category")}
+                    {sortHead("jenis_product", "Jenis Product")}
+                    {sortHead("weight_kg", "Berat (Kg)", { className: "num" })}
+                    {sortHead("volume_cm3", "Volume (cm³)", { className: "num" })}
+                    {sortHead("modal_produk_rp", "Modal Produk", { className: "num" })}
+                    {sortHead("harga_jual_rp", "Harga Jual (Rp)", { className: "num" })}
+                    {sortHead("margin", "Margin", { className: "num", title: "Profit as a share of Harga Jual" })}
+                    {sortHead("pajak", "Pajak", { className: "num" })}
+                    {sortHead("total_biaya", "Total Biaya", { className: "num" })}
+                    {sortHead("bep_roas", "BEP ROAS", { className: "num", title: "Lowest ads ROAS that does not lose money" })}
+                    {sortHead("profit", "Profit", { className: "num stk", style: { right: canEdit ? DEL_W : 0, minWidth: PROFIT_W } })}
                     <th style={stickyTh}>Matched fee</th>
                     {canEdit && <th className="stk" style={{ ...stickyTh, right: 0, width: DEL_W, minWidth: DEL_W }}></th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((item, i) => (
-                    <ItemRow key={item.id} no={i + 1} item={item} fees={record?.platform ? fees.filter((f) => f.platform === record.platform && f.jenis_toko === record.jenis_toko) : fees}
+                  {sortedData.map(({ item }, i) => (
+                    <ItemRow key={item.id} no={i + 1} checked={picked.has(item.id)} onCheck={(on) => pick(item.id, on)} item={item} fees={record?.platform ? fees.filter((f) => f.platform === record.platform && f.jenis_toko === record.jenis_toko) : fees}
                       canEdit={canEdit} countOf={countOf} hasFee={hasFee(item)}
                       onPatch={(patch) => patchItem(item.id, patch)} onDelete={() => delItem(item)} />
                   ))}
                   {!loading && filtered.length === 0 && (
-                    <tr><td colSpan={16} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>
+                    <tr><td colSpan={17} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>
                       No products match these filters.
                     </td></tr>
                   )}
                   {loading && (
-                    <tr><td colSpan={16} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>Loading…</td></tr>
+                    <tr><td colSpan={17} style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>Loading…</td></tr>
                   )}
                 </tbody>
               </table>
@@ -531,8 +586,8 @@ function usePlatformFirstCascade(fees: Fee[], sel: { platform: string; jenis_tok
   }, [fees, sel.platform, sel.jenis_toko, sel.category, sel.sub_category]);
 }
 
-function ItemRow({ no, item, fees, canEdit, countOf, hasFee, onPatch, onDelete }: {
-  no: number; item: Item; fees: Fee[]; canEdit: boolean; countOf: CountOf; hasFee: boolean;
+function ItemRow({ no, checked, onCheck, item, fees, canEdit, countOf, hasFee, onPatch, onDelete }: {
+  no: number; checked: boolean; onCheck: (on: boolean) => void; item: Item; fees: Fee[]; canEdit: boolean; countOf: CountOf; hasFee: boolean;
   onPatch: (patch: Partial<Item>) => void; onDelete: () => void;
 }) {
   const [name, setName] = useState(item.item_name);
@@ -561,8 +616,13 @@ function ItemRow({ no, item, fees, canEdit, countOf, hasFee, onPatch, onDelete }
 
   return (
     <tr className={isLoss ? "loss" : undefined}>
-      <td className="num stk no" style={{ left: 0, width: NO_W, minWidth: NO_W, color: "var(--muted)" }}>{no}</td>
-      <td className="stk stk-l2" style={{ left: NO_W, width: ITEM_W, minWidth: ITEM_W }}>
+      {canEdit && (
+        <td className="stk" style={checkCol}>
+          <input type="checkbox" className={ui.check} checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${item.item_name}`} />
+        </td>
+      )}
+      <td className="num stk no" style={{ left: canEdit ? CHECK_W : 0, width: NO_W, minWidth: NO_W, padding: "10px 8px", color: "var(--muted)" }}>{no}</td>
+      <td className="stk stk-l2" style={{ left: (canEdit ? CHECK_W : 0) + NO_W, width: ITEM_W, minWidth: ITEM_W }}>
         {canEdit ? (
           <input type="text" className="calc-cell" value={name} onChange={(e) => setName(e.target.value)} aria-label="Item product"
             onBlur={() => name.trim() && name !== item.item_name ? onPatch({ item_name: name.trim() }) : setName(item.item_name)}
@@ -903,6 +963,13 @@ function ModalField({ id, label, full, children }: { id: string; label: string; 
 }
 
 const NO_W = 44;
+const CHECK_W = 40;
+const checkCol: React.CSSProperties = { left: 0, width: CHECK_W, minWidth: CHECK_W, maxWidth: CHECK_W, padding: 0, textAlign: "center" };
+type SortRow = {
+  item: Item; item_name: string; category: string | null; sub_category: string | null; jenis_product: string | null;
+  weight_kg: number; volume_cm3: number; modal_produk_rp: number; harga_jual_rp: number;
+  margin: number | null; pajak: number | null; total_biaya: number | null; bep_roas: number | null; profit: number | null;
+};
 const ITEM_W = 220;
 const DEL_W = 52;
 const PROFIT_W = 120;

@@ -64,3 +64,9 @@
 .segment button[aria-checked="true"] { background: var(--gold); color: var(--navy-deep); }
 .segment button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 
+.check { width: 16px; height: 16px; accent-color: var(--gold); cursor: pointer; vertical-align: middle; }
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; padding: 8px 12px; border: 1px solid rgba(201,162,39,.4); border-radius: 12px; background: rgba(201,162,39,.08); font-size: 13px; }
+.bulk b { margin-right: auto; }
+.danger { border: 1px solid rgba(248,113,113,.5); background: rgba(248,113,113,.14); color: #fca5a5; font: inherit; font-weight: 700; border-radius: 10px; padding: 9px 16px; cursor: pointer; }
+.danger:disabled { opacity: .6; cursor: default; }
+
