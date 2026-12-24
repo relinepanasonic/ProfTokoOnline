@@ -17,9 +17,9 @@ export function findHeaderRow(rows: unknown[][]): number {
 export function templateProblem(rows: unknown[][]): string | null {
   const at = findHeaderRow(rows);
   if (at === -1) {
-    return `This is not the Massive Calculator template: it needs the columns ${REQUIRED_HEADERS.join(", ")}. Download the template below, fill it in, and upload that file.`;
+    return "This is not the Massive Calculator template. Download the template, fill it in, and upload that file.";
   }
   const name = cells(rows[at]).findIndex((h) => h.startsWith("Item Product"));
   const products = rows.slice(at + 1).filter((r) => { const n = String(r[name] ?? "").trim(); return n && !/^\[sample\]/i.test(n); });
-  return products.length ? null : "This template has no products yet. Fill in at least one row below the sample, save the file, and upload it again.";
+  return products.length ? null : "This template has no products yet. Add your products below the sample row and save.";
 }

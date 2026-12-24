@@ -11,6 +11,7 @@ import { OPTIONS, KHUSUS_WEIGHT_KG, KHUSUS_VOLUME_CM3, computeBiaya, feeKey, for
 import { templateProblem } from "@/lib/calcTemplate";
 import { FeeForm, type ProgramRow } from "./FeeForm";
 import { HistoryModal } from "./HistoryModal";
+import { Modal } from "./Modal";
 import ui from "./calc.module.css";
 
 type Item = {
@@ -31,9 +32,6 @@ type CountOf = (item: Item) => Calc | null;
 type StoreLink = { owner: string | null; brand: string | null; store_name: string | null };
 type Toast = { kind: "ok" | "err"; text: string } | null;
 type View = "all" | "loss" | "nofee";
-
-// Header names the bulk upload (/api/pricecalc/import) matches by name.
-const TEMPLATE_HEADERS = ["Item Product", "Category", "Sub Category", "Jenis Product", "Platform", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)"];
 
 async function fetchAll<T>(supabase: ReturnType<typeof createClient>, table: string, clientId: string, select = "*", column = "client_id"): Promise<T[]> {
   const PAGE = 1000;
@@ -224,16 +222,6 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
   function downloadTemplate() {
     const a = document.createElement("a");
     a.href = "/api/pricecalc/template"; a.download = "massive-calculator-template.xlsx"; a.click();
-  }
-
-  // Plain CSV (no dropdowns) for people who prefer it.
-  function downloadCsvTemplate() {
-    const example = ["Kipas angin meja 16 inch", "Peralatan Rumah Tangga", "", "", "Shopee", "85000", "129000", "1.2", "9000"];
-    const csv = [TEMPLATE_HEADERS, example].map((r) => r.map((c) => `"${c}"`).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = "massive-calculator-template.csv"; a.click();
-    URL.revokeObjectURL(url);
   }
 
   // Search first; the Loss-making / No-fee chips then narrow that further.
@@ -449,7 +437,7 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
 
       {showBulk && typeof document !== "undefined" && createPortal(
         <BulkUploadModal busy={uploading}
-          onTemplate={downloadTemplate} onCsvTemplate={downloadCsvTemplate} onUpload={uploadCsv} onClose={() => setShowBulk(false)} />,
+          onTemplate={downloadTemplate} onUpload={uploadCsv} onClose={() => setShowBulk(false)} />,
         document.body,
       )}
 
@@ -818,13 +806,14 @@ function AddProductModal({ fees, platform, jenisToko, countOf, onAdd, onClose }:
   );
 }
 
-// "Upload Bulk": the products go into the record that is open, so there is no client to pick.
-function BulkUploadModal({ busy, onTemplate, onCsvTemplate, onUpload, onClose }: {
-  busy: boolean; onTemplate: () => void; onCsvTemplate: () => void; onUpload: (file: File) => Promise<string | null>; onClose: () => void;
+// "Upload Bulk": the products go into the record that is open; the fees are asked for right after.
+function BulkUploadModal({ busy, onTemplate, onUpload, onClose }: {
+  busy: boolean; onTemplate: () => void; onUpload: (file: File) => Promise<string | null>; onClose: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState("");
   const [checking, setChecking] = useState(false);
+  const [over, setOver] = useState(false); // a file is being dragged over the box
   const can = !!file && !busy && !checking && !problem;
   const picked = useRef<File | null>(null);
 
@@ -847,12 +836,6 @@ function BulkUploadModal({ busy, onTemplate, onCsvTemplate, onUpload, onClose }:
     setChecking(false);
   }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
-
   async function go() {
     if (!can || !file) return;
     const error = await onUpload(file);
@@ -860,41 +843,30 @@ function BulkUploadModal({ busy, onTemplate, onCsvTemplate, onUpload, onClose }:
   }
 
   return (
-    <div style={overlay} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="bulk-title" style={{ ...dialog, width: "min(96vw,560px)" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 22px 8px" }}>
-          <h3 id="bulk-title" style={{ margin: 0 }}>Upload Bulk</h3>
-          <button onClick={onClose} aria-label="Close" disabled={busy}
-            style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 22, lineHeight: 1, cursor: "pointer", padding: 4 }}>×</button>
-        </div>
-        <div style={{ padding: "0 22px 18px", overflowY: "auto" }}>
-          <Section title="The file" hint="CSV or Excel. After the upload you choose the fees, then the prices are counted.">
-            <ModalField id="bk-file" label="File" full>
-              <input id="bk-file" type="file" accept=".csv,.xlsx,.xls" style={inputStyle} onChange={(e) => choose(e.target.files?.[0] ?? null)} />
-            </ModalField>
-          </Section>
-          {problem && (
-            <div role="alert" style={{ margin: "0 0 12px", padding: "10px 12px", borderRadius: 10, border: "1px solid rgba(248,113,113,.5)", background: "rgba(248,113,113,.12)", color: "#fca5a5", fontSize: 13, lineHeight: 1.5 }}>
-              {problem}
-            </div>
-          )}
-          <button type="button" onClick={onTemplate}
-            style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>
-            ⬇ Download the Excel template (with dropdowns)
-          </button>
-          <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 6 }}>
-            Category, Sub Category and Jenis Product are dropdowns taken from the fee table, so the system can always read them.
-            Works in Excel; in Google Sheets use File → Import.{" "}
-            <button type="button" onClick={onCsvTemplate}
-              style={{ background: "none", border: "none", padding: 0, color: "var(--muted)", textDecoration: "underline", cursor: "pointer", fontSize: 11.5 }}>Plain CSV instead</button>
-          </div>
-        </div>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
-          <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn-gold" disabled={!can} onClick={go}>{busy ? "Importing…" : checking ? "Checking…" : "Upload"}</button>
-        </div>
-      </div>
-    </div>
+    <Modal title="Upload products" busy={busy} onClose={onClose}
+      footer={<>
+        <button type="button" className={ui.linkButton} onClick={onTemplate}>⬇ Download template</button>
+        <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="btn-gold" disabled={!can} onClick={go}>{busy ? "Importing…" : "Upload"}</button>
+      </>}>
+      <label className={`${ui.drop} ${over ? ui.dropOver : ""} ${problem ? ui.dropBad : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) choose(e.dataTransfer.files?.[0] ?? null); }}>
+        <input type="file" accept=".csv,.xlsx,.xls" disabled={busy} onChange={(e) => choose(e.target.files?.[0] ?? null)} />
+        {file ? (
+          <>
+            <b>{file.name}</b>
+            <small>{checking ? "Checking the file…" : problem ? "Choose another file" : "Ready to upload. Click to change."}</small>
+          </>
+        ) : (
+          <>
+            <b>Choose your Excel file</b>
+            <small>or drop it here</small>
+          </>
+        )}
+      </label>
+      {problem && <div role="alert" className={ui.problem}>{problem}</div>}
+    </Modal>
   );
 }
 

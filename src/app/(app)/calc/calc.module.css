@@ -49,3 +49,13 @@
 .toolbar .tool { height: 40px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; margin: 0; }
 @media (max-width: 640px) { .toolbar { width: 100%; } .toolbar .tool { flex: 1; } }
 
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 130px; padding: 18px; text-align: center; border: 1.5px dashed rgba(201,162,39,.45); border-radius: 14px; background: rgba(10,22,40,.45); cursor: pointer; overflow-wrap: anywhere; position: relative; }
+.drop b { font-size: 15px; color: var(--text); }
+.drop small { font-size: 12.5px; color: var(--muted); }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop:hover, .dropOver { border-color: var(--gold); background: rgba(201,162,39,.08); }
+.drop:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.dropBad { border-color: rgba(248,113,113,.6); }
+.problem { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(248,113,113,.5); background: rgba(248,113,113,.12); color: #fca5a5; font-size: 13px; line-height: 1.5; margin-top: 6px; }
+.linkButton { margin-right: auto; background: none; border: none; padding: 0; color: var(--gold); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+
