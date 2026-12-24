@@ -456,13 +456,13 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
                     )}
                     <th className="stk" style={{ ...stickyTh, left: canEdit ? CHECK_W : 0, width: NO_W, minWidth: NO_W, padding: "10px 8px" }}>No</th>
                     {sortHead("item_name", "Item Product", { className: "stk", style: { left: (canEdit ? CHECK_W : 0) + NO_W, width: ITEM_W, minWidth: ITEM_W } })}
+                    {sortHead("harga_jual_rp", "Harga Jual (Rp)", { className: "num" })}
+                    {sortHead("modal_produk_rp", "Modal Produk", { className: "num" })}
+                    {sortHead("weight_kg", "Berat (Kg)", { className: "num" })}
+                    {sortHead("volume_cm3", "Volume (cm³)", { className: "num" })}
                     {sortHead("category", "Category")}
                     {sortHead("sub_category", "Sub Category")}
                     {sortHead("jenis_product", "Jenis Product")}
-                    {sortHead("weight_kg", "Berat (Kg)", { className: "num" })}
-                    {sortHead("volume_cm3", "Volume (cm³)", { className: "num" })}
-                    {sortHead("modal_produk_rp", "Modal Produk", { className: "num" })}
-                    {sortHead("harga_jual_rp", "Harga Jual (Rp)", { className: "num" })}
                     {sortHead("margin", "Margin", { className: "num", title: "Profit as a share of Harga Jual" })}
                     {sortHead("pajak", "Pajak", { className: "num" })}
                     {sortHead("total_biaya", "Total Biaya", { className: "num" })}
@@ -629,31 +629,16 @@ function ItemRow({ no, checked, onCheck, item, fees, canEdit, countOf, hasFee, o
             style={{ ...textCellStyle, width: ITEM_W - 24 }} />
         ) : item.item_name}
       </td>
-      {(["category", "sub_category", "jenis_product"] as const).map((field) => (
-        <td key={field}>
-          {canEdit ? (
-            <select className="calc-cell" value={sel[field]} aria-label={field.replace("_", " ")} onChange={(e) => selectField(field)(e.target.value)} style={{ ...textCellStyle, width: 150 }}>
-              <option value="">—</option>
-              {cascade[field === "category" ? "categories" : field === "sub_category" ? "subCategories" : "jenisProducts"].map((o) => (
-                <option key={o} value={o}>{o}</option>
-              ))}
-            </select>
-          ) : (sel[field] || "—")}
-        </td>
-      ))}
       <td className="num">
         {canEdit ? (
-          <input type="text" className="calc-cell" inputMode="decimal" value={berat} aria-label="Berat (Kg)" onChange={(e) => setBerat(e.target.value.replace(/[^0-9.]/g, ""))}
-            onBlur={() => Number(berat) !== item.weight_kg && onPatch({ weight_kg: Number(berat) || 0 })}
-            style={{ ...numCellStyle, width: 56 }} />
-        ) : item.weight_kg}
-      </td>
-      <td className="num">
-        {canEdit ? (
-          <input type="text" className="calc-cell" inputMode="decimal" value={volume} aria-label="Volume (cm³)" onChange={(e) => setVolume(e.target.value.replace(/[^0-9.]/g, ""))}
-            onBlur={() => Number(volume) !== item.volume_cm3 && onPatch({ volume_cm3: Number(volume) || 0 })}
-            style={{ ...numCellStyle, width: 70 }} />
-        ) : item.volume_cm3}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <span style={{ color: "var(--muted)" }}>Rp</span>
+            <input type="text" className="calc-cell" inputMode="numeric" value={harga} aria-label="Harga Jual"
+              onChange={(e) => setHarga(formatRp(parseRp(e.target.value)))}
+              onBlur={() => parseRp(harga) !== item.harga_jual_rp && onPatch({ harga_jual_rp: parseRp(harga) })}
+              style={{ ...numCellStyle, width: 90 }} />
+          </span>
+        ) : "Rp " + formatRp(item.harga_jual_rp)}
       </td>
       <td className="num">
         {canEdit ? (
@@ -668,15 +653,30 @@ function ItemRow({ no, checked, onCheck, item, fees, canEdit, countOf, hasFee, o
       </td>
       <td className="num">
         {canEdit ? (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "var(--muted)" }}>Rp</span>
-            <input type="text" className="calc-cell" inputMode="numeric" value={harga} aria-label="Harga Jual"
-              onChange={(e) => setHarga(formatRp(parseRp(e.target.value)))}
-              onBlur={() => parseRp(harga) !== item.harga_jual_rp && onPatch({ harga_jual_rp: parseRp(harga) })}
-              style={{ ...numCellStyle, width: 90 }} />
-          </span>
-        ) : "Rp " + formatRp(item.harga_jual_rp)}
+          <input type="text" className="calc-cell" inputMode="decimal" value={berat} aria-label="Berat (Kg)" onChange={(e) => setBerat(e.target.value.replace(/[^0-9.]/g, ""))}
+            onBlur={() => Number(berat) !== item.weight_kg && onPatch({ weight_kg: Number(berat) || 0 })}
+            style={{ ...numCellStyle, width: 56 }} />
+        ) : item.weight_kg}
       </td>
+      <td className="num">
+        {canEdit ? (
+          <input type="text" className="calc-cell" inputMode="decimal" value={volume} aria-label="Volume (cm³)" onChange={(e) => setVolume(e.target.value.replace(/[^0-9.]/g, ""))}
+            onBlur={() => Number(volume) !== item.volume_cm3 && onPatch({ volume_cm3: Number(volume) || 0 })}
+            style={{ ...numCellStyle, width: 70 }} />
+        ) : item.volume_cm3}
+      </td>
+      {(["category", "sub_category", "jenis_product"] as const).map((field) => (
+        <td key={field}>
+          {canEdit ? (
+            <select className="calc-cell" value={sel[field]} aria-label={field.replace("_", " ")} onChange={(e) => selectField(field)(e.target.value)} style={{ ...textCellStyle, width: 150 }}>
+              <option value="">—</option>
+              {cascade[field === "category" ? "categories" : field === "sub_category" ? "subCategories" : "jenisProducts"].map((o) => (
+                <option key={o} value={o}>{o}</option>
+              ))}
+            </select>
+          ) : (sel[field] || "—")}
+        </td>
+      ))}
       <td className="num" style={{ color: c && c.margin < 0 ? "#f87171" : "var(--muted)" }}>{c ? `${c.margin.toFixed(1)}%` : "—"}</td>
       <td className="num">{c ? `Rp ${formatRp(c.pajak)}` : "—"}</td>
       <td className="num" title={c ? c.lines.map((l) => `${l.label}: ${l.missing ? "no rate filled" : "Rp " + formatRp(l.rp)}`).join("\n") : undefined}>{c ? `Rp ${formatRp(c.totalBiaya)}` : "—"}</td>
