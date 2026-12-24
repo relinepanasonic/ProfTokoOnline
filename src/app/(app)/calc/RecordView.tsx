@@ -8,6 +8,7 @@ import { FEE_SOURCE_CLIENT_ID } from "@/lib/feeSource";
 import { suggestTypes } from "@/lib/feeSuggest";
 import { OPTIONS, KHUSUS_WEIGHT_KG, KHUSUS_VOLUME_CM3, computeBiaya, feeKey, formatDate, formatRp, parseRp, signedRp,
   type Fee, type Rates, type Result as Calc, type Settings } from "@/lib/priceCalc";
+import { templateProblem } from "@/lib/calcTemplate";
 import { FeeForm, type ProgramRow } from "./FeeForm";
 import { HistoryModal } from "./HistoryModal";
 import ui from "./calc.module.css";
@@ -191,7 +192,7 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
     reload(clientId);
   }
 
-  async function uploadCsv(file: File) {
+  async function uploadCsv(file: File): Promise<string | null> {
     setUploading(true);
     setUploadMsg("");
     try {
@@ -205,16 +206,15 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
         body: fd,
       });
       const j = await res.json();
-      if (!res.ok) { setUploadMsg(`✗ ${j.error}`); return false; }
+      if (!res.ok) return String(j.error || "Upload failed.");
       setUploadMsg(`✓ Imported ${j.imported.toLocaleString("id-ID")} rows` +
         (j.no_fee > 0 ? ` — ⚠ ${j.no_fee} row${j.no_fee === 1 ? "" : "s"} do not match a fee row (see "No fee matched"). Fix them in the table.` : ""));
       await reload(clientId);
       asked.current = true;
       setShowFees(true); // fees first, then the prices are counted
-      return true;
+      return null;
     } catch {
-      setUploadMsg("✗ Upload failed — check the connection and try again");
-      return false;
+      return "Upload failed. Check the connection and try again.";
     } finally {
       setUploading(false);
     }
@@ -812,10 +812,32 @@ function AddProductModal({ fees, platform, jenisToko, countOf, onAdd, onClose }:
 
 // "Upload Bulk": the products go into the record that is open, so there is no client to pick.
 function BulkUploadModal({ busy, onTemplate, onCsvTemplate, onUpload, onClose }: {
-  busy: boolean; onTemplate: () => void; onCsvTemplate: () => void; onUpload: (file: File) => Promise<boolean | void>; onClose: () => void;
+  busy: boolean; onTemplate: () => void; onCsvTemplate: () => void; onUpload: (file: File) => Promise<string | null>; onClose: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
-  const can = !!file && !busy;
+  const [problem, setProblem] = useState("");
+  const [checking, setChecking] = useState(false);
+  const can = !!file && !busy && !checking && !problem;
+  const picked = useRef<File | null>(null);
+
+  // Say at once when the chosen file is not the template.
+  async function choose(f: File | null) {
+    picked.current = f;
+    setFile(f); setProblem("");
+    if (!f) return;
+    setChecking(true);
+    let found: string | null;
+    try {
+      const XLSX = await import("xlsx");
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+      found = templateProblem(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" }));
+    } catch {
+      found = "This file cannot be read. Upload the Massive Calculator template as Excel or CSV.";
+    }
+    if (picked.current !== f) return; // another file was chosen meanwhile
+    setProblem(found ?? "");
+    setChecking(false);
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
@@ -825,8 +847,8 @@ function BulkUploadModal({ busy, onTemplate, onCsvTemplate, onUpload, onClose }:
 
   async function go() {
     if (!can || !file) return;
-    const ok = await onUpload(file);
-    if (ok) onClose();
+    const error = await onUpload(file);
+    if (error) setProblem(error); else onClose();
   }
 
   return (
@@ -840,9 +862,14 @@ function BulkUploadModal({ busy, onTemplate, onCsvTemplate, onUpload, onClose }:
         <div style={{ padding: "0 22px 18px", overflowY: "auto" }}>
           <Section title="The file" hint="CSV or Excel. After the upload you choose the fees, then the prices are counted.">
             <ModalField id="bk-file" label="File" full>
-              <input id="bk-file" type="file" accept=".csv,.xlsx,.xls" style={inputStyle} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <input id="bk-file" type="file" accept=".csv,.xlsx,.xls" style={inputStyle} onChange={(e) => choose(e.target.files?.[0] ?? null)} />
             </ModalField>
           </Section>
+          {problem && (
+            <div role="alert" style={{ margin: "0 0 12px", padding: "10px 12px", borderRadius: 10, border: "1px solid rgba(248,113,113,.5)", background: "rgba(248,113,113,.12)", color: "#fca5a5", fontSize: 13, lineHeight: 1.5 }}>
+              {problem}
+            </div>
+          )}
           <button type="button" onClick={onTemplate}
             style={{ background: "none", border: "none", padding: 0, color: "var(--gold)", textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>
             ⬇ Download the Excel template (with dropdowns)
@@ -856,7 +883,7 @@ function BulkUploadModal({ busy, onTemplate, onCsvTemplate, onUpload, onClose }:
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
           <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn-gold" disabled={!can} onClick={go}>{busy ? "Importing…" : "Upload"}</button>
+          <button className="btn-gold" disabled={!can} onClick={go}>{busy ? "Importing…" : checking ? "Checking…" : "Upload"}</button>
         </div>
       </div>
     </div>

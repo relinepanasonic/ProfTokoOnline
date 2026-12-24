@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FEE_SOURCE_CLIENT_ID } from "@/lib/feeSource";
 import { makeFeeMatcher } from "@/lib/feeMatch";
+import { findHeaderRow, templateProblem } from "@/lib/calcTemplate";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -30,14 +31,6 @@ function parseNum(v: unknown): number {
   const n = Number(s.replace(/rp/i, "").replace(/,/g, "").replace(/%/g, "").trim());
   return Number.isFinite(n) ? n : 0;
 }
-function findHeaderRow(rows: unknown[][]): number {
-  for (let i = 0; i < Math.min(rows.length, 10); i++) {
-    const cells = (rows[i] || []).map((c) => String(c ?? "").trim());
-    if (cells.includes("Item Product") && cells.includes("Harga Jual")) return i;
-  }
-  return -1;
-}
-
 // Bulk-append only (no upsert): these are a seller's own working
 // calculator rows, not a shared canonical fee-rule table, so there is no
 // natural dedup key to upsert on the way market_fees does. Duplicates from
@@ -77,8 +70,9 @@ export async function POST(req: NextRequest) {
   const wb = XLSX.read(buf, { type: "buffer" });
   const ws = wb.Sheets[wb.SheetNames[0]];
   const matrix: unknown[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+  const problem = templateProblem(matrix);
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   const headerIdx = findHeaderRow(matrix);
-  if (headerIdx === -1) return NextResponse.json({ error: "Couldn't find a header row with Item Product/Harga Jual columns" }, { status: 400 });
 
   const header = (matrix[headerIdx] || []).map((h) => String(h ?? "").trim());
   const colIdx = (name: string) => header.findIndex((h) => h === name || h.startsWith(name));
