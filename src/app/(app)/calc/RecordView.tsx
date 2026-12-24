@@ -303,31 +303,26 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
         @media (max-width:640px){.calc-actions{width:100%}.calc-actions>*{flex:1;text-align:center;justify-content:center}}
       `}</style>
       <div className="panel">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-          <div style={{ minWidth: 0 }}>
-            <Link href="/calc" className={ui.back}>← All price records</Link>
-            <h3 style={{ margin: 0 }}>{record ? `${record.store_name}, ${formatDate(record.record_date)}` : "Price record"}</h3>
-            <div className="hint">{record ? `${record.owner}, created by ${record.created_by_name}` : ""}</div>
-            <details className="calc-help" style={{ marginTop: 6 }}>
-              <summary>How is Profit calculated? ▾</summary>
-              <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6, lineHeight: 1.6, maxWidth: 640 }}>
-                <b style={{ color: "var(--text)" }}>Profit</b> = Harga Jual − Modal Produk − Total Biaya.<br />
-                <b style={{ color: "var(--text)" }}>Total Biaya</b> = admin fee + order processing + Mall fee + tax + the programs switched on for this record.
-                Products over {KHUSUS_WEIGHT_KG} kg or {KHUSUS_VOLUME_CM3.toLocaleString("id-ID")} cm³ use the “khusus” shipping tier.
-              </div>
-            </details>
+        <Link href="/calc" className={ui.back}>← All price records</Link>
+        <header className={ui.recordHead}>
+          <div className={ui.recordTitle}>
+            <h3>{record?.store_name ?? "Price record"}</h3>
+            {record && <p>{formatDate(record.record_date)}<span>{record.owner}</span><span>Created by {record.created_by_name}</span></p>}
           </div>
-          <button className="btn-ghost calc-btn" onClick={() => setShowHistory(true)}>History</button>
-          {canEdit && (
-            <div className="calc-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <button className="btn-ghost" disabled={uploading} onClick={() => setShowBulk(true)}
-                title="CSV or Excel. Products are added to this record.">
-                {uploading ? "Importing…" : "⬆ Upload Bulk"}
-              </button>
-              <button className="btn-gold calc-btn" onClick={() => setShowAdd(true)}>+ Add Product</button>
-            </div>
-          )}
-        </div>
+          <div className={ui.toolbar}>
+            <button type="button" className={`btn-ghost ${ui.tool}`} onClick={() => setShowHistory(true)}>History</button>
+            {/* an empty record offers these in its empty state instead */}
+            {canEdit && items.length > 0 && (
+              <>
+                <button type="button" className={`btn-ghost ${ui.tool}`} disabled={uploading} onClick={() => setShowBulk(true)}
+                  title="CSV or Excel. Products are added to this record.">
+                  {uploading ? "Importing…" : "⬆ Upload Bulk"}
+                </button>
+                <button type="button" className={`btn-gold ${ui.tool}`} onClick={() => setShowAdd(true)}>+ Add Product</button>
+              </>
+            )}
+          </div>
+        </header>
         {uploadMsg && (
           <div style={{ marginTop: 10, fontSize: 13, color: uploadMsg.startsWith("✓") ? "var(--gold)" : "#f87171" }}>{uploadMsg}</div>
         )}
@@ -357,6 +352,8 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
           </div>
         )}
 
+        {items.length > 0 && (
+        <>
         <div className="calc-chips" role="group" aria-label="Quick filters">
           <button type="button" className={`calc-chip${view === "all" ? " on" : ""}`} onClick={() => setView("all")}>
             <b>{stats.count.toLocaleString("id-ID")}</b> products
@@ -376,6 +373,15 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
           </div>
         </div>
 
+        <details className="calc-help" style={{ marginTop: 10 }}>
+          <summary>How is Profit calculated? ▾</summary>
+          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6, lineHeight: 1.6, maxWidth: 640 }}>
+            <b style={{ color: "var(--text)" }}>Profit</b> = Harga Jual − Modal Produk − Total Biaya.<br />
+            <b style={{ color: "var(--text)" }}>Total Biaya</b> = admin fee + order processing + Mall fee + tax + the programs switched on for this record.
+            Products over {KHUSUS_WEIGHT_KG} kg or {KHUSUS_VOLUME_CM3.toLocaleString("id-ID")} cm³ use the “khusus” shipping tier.
+          </div>
+        </details>
+
         <div className="filterbar" style={{ marginTop: 14, marginBottom: 4 }}>
           <div className="fld" style={{ minWidth: 260 }}>
             <label htmlFor="calc-search">Search</label>
@@ -388,6 +394,8 @@ export function RecordView({ recordId, fromId }: { recordId: string; fromId: str
             </button>
           )}
         </div>
+        </>
+        )}
 
         {!loading && items.length === 0 ? (
           <EmptyState canEdit={canEdit} onAdd={() => setShowAdd(true)} onTemplate={downloadTemplate} onUpload={() => setShowBulk(true)} />
