@@ -31,7 +31,7 @@ describe("buildTemplate", () => {
 
     const ws = wb.getWorksheet("Products")!;
     // no shop type column: it is chosen in the app
-    expect(ws.getRow(1).values).toEqual([undefined, "Item Product", "Platform", "Category", "Sub Category", "Jenis Product", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)", "Fee check", "Match row"]);
+    expect(ws.getRow(1).values).toEqual([undefined, "Item Product", "Platform", "Harga Jual", "Modal Produk", "Berat (Kg)", "Volume (cm3)", "Category", "Sub Category", "Jenis Product", "Fee check", "Match row"]);
     // the example row is a REAL fee row
     expect(ws.getCell("A2").value).toBe("[Sample] Kipas Angin");
     expect(ws.getCell("A2").protection?.locked).not.toBe(false);
@@ -46,23 +46,23 @@ describe("buildTemplate", () => {
     // dropdowns: platform from the Lists sheet, the others narrowed by what is chosen before them
     const dv = (a: string) => ws.getCell(a).dataValidation;
     expect(dv("B5")).toMatchObject({ type: "list", formulae: ["Lists!$A$2:$A$3"], showErrorMessage: true, errorStyle: "stop" });
-    expect(dv("C5")!.formulae[0]).toContain("$B5");
-    expect(dv("D5")!.formulae[0]).toContain('$B5&"|"&$C5');
-    expect(dv("E5")!.formulae[0]).toContain('$B5&"|"&$C5&"|"&$D5');
-    expect(dv("F5")).toMatchObject({ type: "decimal" });
+    expect(dv("G5")!.formulae[0]).toContain("$B5");
+    expect(dv("H5")!.formulae[0]).toContain('$B5&"|"&$G5');
+    expect(dv("I5")!.formulae[0]).toContain('$B5&"|"&$G5&"|"&$H5');
+    expect(dv("C5")).toMatchObject({ type: "decimal" });
     expect(dv("B5001")).toBeTruthy();
 
     // the product name finds the Jenis Product: the three fee cells are formulas on rows 3+, not on the sample
     const fx = (a: string) => (ws.getCell(a).value as { formula?: string } | null)?.formula || "";
     expect(fx("K3")).toContain("SEARCH(Search!$A$2:$A$");
     expect(fx("K3")).toContain("$A3");
-    expect(fx("C3")).toContain("INDEX(Search!$C$2:$C$");
-    expect(fx("D3")).toContain("$C3=INDEX(Search!$C$");
-    expect(fx("E3")).toContain("$D3=INDEX(Search!$D$");
-    expect(fx("C2")).toBe("");
+    expect(fx("G3")).toContain("INDEX(Search!$C$2:$C$");
+    expect(fx("H3")).toContain("$G3=INDEX(Search!$C$");
+    expect(fx("I3")).toContain("$H3=INDEX(Search!$D$");
+    expect(fx("G2")).toBe("");
     expect(ws.getColumn(11).hidden).toBe(true);
     // long text wraps inside its own column
-    expect(ws.getCell("E3").alignment?.wrapText).toBe(true);
+    expect(ws.getCell("I3").alignment?.wrapText).toBe(true);
     expect(ws.getRow(3).height).toBe(31);
     const search = wb.getWorksheet("Search")!;
     const types: string[] = []; search.getColumn(1).eachCell((c, r) => { if (r > 1 && c.value != null) types.push(String(c.value)); });

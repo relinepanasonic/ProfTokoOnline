@@ -83,17 +83,18 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
     `OFFSET(Lists!$${valCol}$1,MATCH(${keyExpr},Lists!$${keyCol}$1:$${keyCol}$${n + 1},0)-1,0,COUNTIF(Lists!$${keyCol}$1:$${keyCol}$${n + 1},${keyExpr}),1)`;
 
   // ---- Products sheet
-  const heads = ["Item Product", "Platform", "Category", "Sub Category", "Jenis Product", "Modal Produk", "Harga Jual", "Berat (Kg)", "Volume (cm3)", "Fee check", "Match row"];
+  // Prices and size first, then the fee category. The upload finds columns by header name, so the order is free.
+  const heads = ["Item Product", "Platform", "Harga Jual", "Modal Produk", "Berat (Kg)", "Volume (cm3)", "Category", "Sub Category", "Jenis Product", "Fee check", "Match row"];
   ws.addRow(heads);
   const head = ws.getRow(1);
   head.font = { bold: true, color: { argb: "FF0A1628" } };
-  head.eachCell((c, i) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i >= 2 && i <= 5 ? "FFE8C84A" : "FFD9E2F3" } }; c.alignment = { vertical: "middle", wrapText: true }; });
+  head.eachCell((c, i) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i === 2 || (i >= 7 && i <= 9) ? "FFE8C84A" : "FFD9E2F3" } }; c.alignment = { vertical: "middle", wrapText: true }; });
   head.height = 30;
-  [34, 16, 26, 32, 60, 14, 14, 11, 13, 22, 10].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
-  ws.getColumn(5).alignment = { wrapText: false };
+  [34, 16, 14, 14, 11, 13, 26, 32, 60, 22, 10].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  ws.getColumn(9).alignment = { wrapText: false };
 
   const ex = fees.find((f) => f.platform === "Shopee") || fees[0];
-  if (ex) ws.addRow([`${SAMPLE_PREFIX} Kipas Angin`, ex.platform, ex.category, ex.sub_category, ex.jenis_product, 85000, 129000, 1.2, 9000]);
+  if (ex) ws.addRow([`${SAMPLE_PREFIX} Kipas Angin`, ex.platform, 129000, 85000, 1.2, 9000, ex.category, ex.sub_category, ex.jenis_product]);
 
   // Default platform on every empty row, so Category can be opened at once. A row with no Item Product is never read.
   const defPlatform = platforms.includes("Shopee") ? "Shopee" : platforms[0];
@@ -103,13 +104,13 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
   for (let r = 2; r <= TEMPLATE_ROWS + 1; r++) {
     if (r >= 3) ws.getCell(`B${r}`).value = defPlatform;
     ws.getCell(`B${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$A$2:$A$${platforms.length + 1}`], ...stop };
-    ws.getCell(`C${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("F", "G", l1.keys.length, `$B${r}`)], ...askFirst, ...stop };
-    ws.getCell(`D${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("I", "J", l2.keys.length, `$B${r}&"${SEP}"&$C${r}`)], ...stop };
-    ws.getCell(`E${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("L", "M", l3.keys.length, `$B${r}&"${SEP}"&$C${r}&"${SEP}"&$D${r}`)], ...stop };
-    for (const col of ["F", "G", "H", "I"]) {
+    ws.getCell(`G${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("F", "G", l1.keys.length, `$B${r}`)], ...askFirst, ...stop };
+    ws.getCell(`H${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("I", "J", l2.keys.length, `$B${r}&"${SEP}"&$G${r}`)], ...stop };
+    ws.getCell(`I${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [dep("L", "M", l3.keys.length, `$B${r}&"${SEP}"&$G${r}&"${SEP}"&$H${r}`)], ...stop };
+    for (const col of ["C", "D", "E", "F"]) {
       ws.getCell(`${col}${r}`).dataValidation = { type: "decimal", operator: "greaterThanOrEqual", allowBlank: true, formulae: [0], showErrorMessage: true, errorStyle: "stop", errorTitle: "Numbers only", error: "Type a number (no Rp, no text)." };
     }
-    ws.getCell(`F${r}`).numFmt = "#,##0"; ws.getCell(`G${r}`).numFmt = "#,##0";
+    ws.getCell(`C${r}`).numFmt = "#,##0"; ws.getCell(`D${r}`).numFmt = "#,##0";
     const f = (c: string) => `Fees!$${c}$2:$${c}$${feeLast}`;
     if (r >= 3 && typeRows.length) {
       // The product name finds the Jenis Product: Category / Sub Category / Jenis Product fill themselves from the first
@@ -118,13 +119,13 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
       const name = `" "&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE($A${r},",", " "),".", " "),"(", " "),")", " "),"/", " "),"-", " ")&" "`;
       ws.getCell(`K${r}`).value = { formula: `IF(OR($A${r}="",$B${r}=""),"",IFERROR(MATCH(1,INDEX(ISNUMBER(SEARCH(Search!$A$2:$A$${sN},${name}))*(Search!$B$2:$B$${sN}=$B${r}),0),0),""))` };
       const pick = (col: string) => `INDEX(Search!$${col}$2:$${col}$${sN},$K${r})`;
-      ws.getCell(`C${r}`).value = { formula: `IF($K${r}="","",${pick("C")})` };
-      ws.getCell(`D${r}`).value = { formula: `IF($K${r}="","",IF($C${r}=${pick("C")},${pick("D")},""))` };
-      ws.getCell(`E${r}`).value = { formula: `IF($K${r}="","",IF(AND($C${r}=${pick("C")},$D${r}=${pick("D")}),${pick("E")},""))` };
+      ws.getCell(`G${r}`).value = { formula: `IF($K${r}="","",${pick("C")})` };
+      ws.getCell(`H${r}`).value = { formula: `IF($K${r}="","",IF($G${r}=${pick("C")},${pick("D")},""))` };
+      ws.getCell(`I${r}`).value = { formula: `IF($K${r}="","",IF(AND($G${r}=${pick("C")},$H${r}=${pick("D")}),${pick("E")},""))` };
     }
     for (const col of "ABCDEFGHI") ws.getCell(`${col}${r}`).protection = { locked: r === 2 }; // row 2 (the sample) is locked
     ws.getCell(`J${r}`).value = {
-      formula: `IF($A${r}="","",IF(SUMPRODUCT((${f("A")}=$B${r})*(${f("C")}=$C${r})*(${f("D")}=$D${r})*(${f("E")}=$E${r}))>0,"✓ OK","✗ not in the fee list"))`,
+      formula: `IF($A${r}="","",IF(SUMPRODUCT((${f("A")}=$B${r})*(${f("C")}=$G${r})*(${f("D")}=$H${r})*(${f("E")}=$I${r}))>0,"✓ OK","✗ not in the fee list"))`,
     };
   }
   ws.addConditionalFormatting({
@@ -139,7 +140,7 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
   // two-line row height so rows don't grow huge. Widen the row or column in Excel to read the rest.
   for (let r = 2; r <= TEMPLATE_ROWS + 1; r++) {
     ws.getRow(r).height = 31;
-    for (const col of "ABCDE") ws.getCell(`${col}${r}`).alignment = { wrapText: true, vertical: "top" };
+    for (const col of "ABGHI") ws.getCell(`${col}${r}`).alignment = { wrapText: true, vertical: "top" };
   }
   ws.getColumn(11).hidden = true;
 
@@ -151,20 +152,34 @@ export async function buildTemplate(feesIn: Partial<FeeKeyRow>[]): Promise<Buffe
 
   // ---- How to fill
   how.getColumn(1).width = 110;
+  const TITLES = ["Cara mengisi sheet Massive Calculator", "How to fill the Massive Calculator sheet"];
   [
-    "How to fill the Massive Calculator sheet",
+    TITLES[0],
+    "",
+    "1. Buka sheet 'Products'. Baris 2 hanya contoh (abu-abu, terkunci, tidak ikut di-upload). Mulai dari baris 3, satu produk per baris. Kolom kuning adalah dropdown: klik selnya lalu pakai tanda panah.",
+    "2. Ketik nama produk (Item Product) dulu. Category, Sub Category, dan Jenis Product akan terisi sendiri kalau nama produk mengandung jenis produk yang dikenal (contoh 'Kipas Angin'). Cek hasilnya.",
+    "3. Ketik Harga Jual, Modal Produk (harga beli), Berat (Kg), dan Volume (cm3) berupa angka saja (tanpa 'Rp', tanpa titik). Maksimal 5.000 produk per file.",
+    "4. Kalau kategori kosong atau salah, pilih berurutan: Platform → Category → Sub Category → Jenis Product. Kalau salah satu diganti, kolom sesudahnya akan kosong: pilih juga. Platform otomatis Shopee: ganti kalau produk ada di platform lain.",
+    "5. Kolom 'Fee check' harus ✓ OK. Kalau ✗, ada dropdown yang berubah atau masih kosong: pilih lagi.",
+    "6. Jangan ubah nama, pindahkan, atau hapus baris judul kolom. Jangan tambah kolom Owner atau Store: file masuk ke price record yang sedang dibuka.",
+    "7. SIMPAN (Save) file di Excel, lalu pakai 'Upload Bulk' di halaman Price Calculator. Tipe toko (Regular, Star, Mall) dan program dipilih di aplikasi setelah upload.",
+    "",
+    "Google Sheets: File → Import → Upload file ini. Kalau dropdown bertingkat tidak jalan di Sheets, kolom 'Fee check' dan proses upload tetap menangkap baris yang salah.",
+    "Daftar pilihan diambil dari tabel Marketplace Fee pada hari file diunduh. Unduh ulang setelah tabel fee berubah.",
+    "",
+    TITLES[1],
     "",
     "1. Go to the 'Products' sheet. Row 2 is only a sample (grey, locked, ignored by the upload). Start on row 3, one product per row. The yellow columns are dropdowns: click the cell and use the arrow.",
-    "2. Pick in this order: Platform → Category → Sub Category → Jenis Product. Each dropdown only shows what exists for your earlier choices. Platform is pre-filled with Shopee: change it when a product is on another platform. The shop type (Regular, Star, Mall) and the programs are chosen in the app after the upload.",
-    "3. Type the Item Product name first. Category, Sub Category and Jenis Product then fill themselves when the name contains a known product type (for example 'Kipas Angin'). Check them. To change one, pick another value from its dropdown (the cells after it clear: pick those too). If nothing is found they stay empty: pick them from the dropdowns.",
-    "4. Type Modal Produk, Harga Jual, Berat (Kg) and Volume (cm3) as plain numbers (no 'Rp', no dots). You can fill up to 5,000 products per file.",
+    "2. Type the Item Product name first. Category, Sub Category and Jenis Product then fill themselves when the name contains a known product type (for example 'Kipas Angin'). Check them.",
+    "3. Type Harga Jual, Modal Produk (your buying price), Berat (Kg) and Volume (cm3) as plain numbers (no 'Rp', no dots). You can fill up to 5,000 products per file.",
+    "4. If a category is empty or wrong, pick in this order: Platform → Category → Sub Category → Jenis Product. When you change one, the cells after it clear: pick those too. Platform is pre-filled with Shopee: change it when a product is on another platform.",
     "5. The 'Fee check' column must say ✓ OK. If it says ✗, one of the dropdowns was changed or left empty: pick it again.",
     "6. Do not rename, move or delete the header row. Do not add Owner or Store columns: the file goes into the price record you have open.",
-    "7. SAVE the file in Excel (so the filled-in cells are stored), then use 'Upload Bulk' on the Price Calculator page.",
+    "7. SAVE the file in Excel, then use 'Upload Bulk' on the Price Calculator page. The shop type (Regular, Star, Mall) and the programs are chosen in the app after the upload.",
     "",
-    "Google Sheets: File → Import → Upload this file. The dropdowns are normal Excel features; if Sheets does not keep a dependent dropdown, the 'Fee check' column and the upload still catch a wrong row.",
+    "Google Sheets: File → Import → Upload this file. If Sheets does not keep a dependent dropdown, the 'Fee check' column and the upload still catch a wrong row.",
     "The lists come from the Marketplace Fee table as of the day you downloaded the file. Download it again after the fee table changes.",
-  ].forEach((t, i) => { const c = how.getCell(i + 1, 1); c.value = t; c.alignment = { wrapText: true, vertical: "top" }; if (i === 0) c.font = { bold: true, size: 14 }; });
+  ].forEach((t, i) => { const c = how.getCell(i + 1, 1); c.value = t; c.alignment = { wrapText: true, vertical: "top" }; if (TITLES.includes(t)) c.font = { bold: true, size: 14 }; });
 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
